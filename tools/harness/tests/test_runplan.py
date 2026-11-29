@@ -115,6 +115,8 @@ class RealSpecs(unittest.TestCase):
                 continue
             if isinstance(spec, dict):
                 n += 1
+                # a recorded run keeps the keys of its day: "hold_file" became "hold" (the session file)
+                spec = {k: v for k, v in spec.items() if k != "hold_file"}
                 unknown = [e for e in rp.check(spec) if e.startswith("unknown key")]
                 self.assertEqual(unknown, [], f)
                 rp.text(spec, CONFIG)                       # and its plan can be written

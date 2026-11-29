@@ -5,9 +5,8 @@ remote-control script per picture.
     ./harness.py shot OUT.png [--spot kokiri-house] [--age child|adult] [--height 1440] [--no-face]
     ./harness.py shot --list
 
-The game must be held in a session (live.py --hold, or a harness spec with a hold file) whose sloperinaGZ build has
-remote control and the `place` and `wait until` lines (branch local/nav, on 0.0.13, which has warps > override
-age for --age into a map of the other age): `./build.sh` on local/nav, or `./build.sh <branch> local/nav`. --sd is that session's SD card folder (live.py's: local/home/share/lichii/sdmc).
+The game must be held (`harness.py hold` or `play`) with a sloperinaGZ build that has remote control and the
+`place` and `wait until` lines (0.0.16 and later).
 
 What it does, and why each step:
   1. If Link isn't in the spot's map at the wanted age: warps > override age = that age, then the spot's warp, and

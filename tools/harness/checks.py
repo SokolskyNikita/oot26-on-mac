@@ -223,7 +223,31 @@ def log_frames():
     assert int(re.match(r"\[ *\d+\.\d{3} f(\d+)\]", lines[-1]).group(1)) > 0
 
 
-SETUPS = [pending_warp, running_cutscene, bound_commands, log_frames]  # run when named: situations the bindable-command PRs need
+def nav_event_talk():
+    """Remote control's navigation lines: an event started with Link as its starter (through warp.c's request)
+    brings the potion shopkeeper and moves Link about 2 m; wait until, dialog in status, talk; flag and str read
+    saved fields; the menu line follows the menu opened by a script and closed by the pad."""
+    located()
+    ok("wait until control max 600")
+    before = statuses(ok("status"))[0]
+    assert before["dialog"] == "closed" and before["event"] == "-", before
+    ok("str Sequence_CurrentBanc", "flag Market_Item_Bottle_TutorialEvent_Started")
+    texts = ok("event Item_Bottle_TutorialEvent_Animal_Insect_GetEvent here", "wait until event max 120",
+               "wait until dialog max 1800", "status", timeout=90)
+    assert "starter Link" in texts[0] and texts[0].endswith("accepted"), texts[0]
+    talking = statuses(texts)[0]
+    assert talking["dialog"] != "closed" and talking["msg"] not in ("-", "?"), talking
+    ok("talk max 4000", "wait until control max 1800", timeout=180)
+    after = statuses(ok("status"))[0]
+    moved = math.dist(xyz(before), xyz(after))
+    assert 1.5 < moved < 3.5, f"Link moved {moved:.2f} m (the event puts him 2 m in front of the shopkeeper)"
+    menu = ok("open cheats", "wait 10", "menu")
+    assert "menu open path=[cheats]" in menu[-1], menu
+    S.call("input_sequence", steps=[{"buttons": ["R"], "right_stick": [0, -1], "frames": 4}, {"frames": 20}])
+    assert "menu closed" in ok("menu")[-1]
+
+
+SETUPS = [pending_warp, running_cutscene, bound_commands, log_frames, nav_event_talk]  # run when named: situations the bindable-command PRs need
 
 CHECKS = [transport, errors, status_matches_memory, wait_exact, step_exact, menu_items, input_reaches_game,
           save_load_position, stepped_matches_free, warp_by_name]

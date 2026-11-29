@@ -74,7 +74,8 @@ cache and MoltenVK").
 
 ## Input
 
-`harness.py` drives the game only through Lichii's debug server (`EDEN_NX2_DEBUG_SERVER`, set by the harness): menu
+A held game is driven by its clients, usually with sloperinaGZ's remote-control scripts (`harness.py do`, timed on
+the game's frame counter; "The held game"). Inside a run, `harness.py` itself drives the game only through Lichii's debug server (`EDEN_NX2_DEBUG_SERVER`, set by the harness): menu
 presses and the walk are `input_sequence` calls, which add their buttons and sticks to player 1's (or the
 handheld controller's) state by presented frame (`src/core/debugger/nx2_debug_tools.cpp`, `RunInput`, and
 `EmulatedController::GetNpadButtons`). No controller server, binding or window focus is needed, and none is

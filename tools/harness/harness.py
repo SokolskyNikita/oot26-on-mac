@@ -1586,6 +1586,8 @@ def main(argv=None):
     # blocks, which kill this run's Lichii and put the config back.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] in (["menu"], ["shot"]):              # their own words and flags, passed through whole
+        return session_cmd(argparse.Namespace(cmd=argv[0], words=argv[1:]))
     a = parser().parse_args(argv)
     if a.cmd == "lock":
         return lock_cmd(a)
