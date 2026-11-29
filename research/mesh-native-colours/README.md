@@ -69,8 +69,8 @@ whether it is drawn or not. Grass, leaves, canopy and impostor trees are all in 
 
 ## 2. The dumps, and old against new
 
-- `fallback/runs/dump1/` is a native-mesh dump of the fallback build as it stood: the `fb-dump` verify run of
-  the fallback build's app (binary built 10:59, with the native-size predictor later committed as `9537add`) with
+- `fallback/runs/dump1/` is a native-mesh dump of the fallback build as it stood: the `fb-dump` run (through an
+  earlier single-run checker) of the fallback build's app (binary built 10:59, with the native-size predictor later committed as `9537add`) with
   `MVK_CONFIG_SHADER_DUMP_DIR`. Its log maps each Lichii mesh program to its MoltenVK shader name
   ("Mesh fallback: native mesh program … is MoltenVK shader …"). 49 mesh programs are native, 4 emulated.
 - **Old build.** `960f215` is not a commit of Lichii#1970's branch: it is the `nx2` commit for #1963 (buffer-cache
@@ -175,7 +175,7 @@ if (_gpuCapabilities.supportsApple9) { pVk11Props->subgroupSupportedStages |= VK
 ```
 
 (the same feature gates #2842 uses for `meshShader` and `taskShader`). `fix-app` is the fallback build's Lichii
-(unchanged) with that library. One verify run, stopped after the spawn shots (run `fix-run`, shader dump
+(unchanged) with that library. One checker run, stopped after the spawn shots (run `fix-run`, shader dump
 `fix-dump`):
 
 - All 49 native mesh shaders now contain SIMD operations (0 before). turf4 (now `4b8115033abd19df`; the Lichii
@@ -187,7 +187,7 @@ if (_gpuCapabilities.supportsApple9) { pVk11Props->subgroupSupportedStages |= VK
   remain across the canopy and the middle ground, and the ground grass is still missing.
 
 **Fix 2 on screen** (measured). A Lichii build of `9537add` (the fallback build's head) with the NaN block of
-`EmitMeshPrologue` moved out of `if (as_compute)`. `fix2-app` = that build plus the subgroup MoltenVK. One verify run,
+`EmitMeshPrologue` moved out of `if (as_compute)`. `fix2-app` = that build plus the subgroup MoltenVK. One checker run,
 stopped after the spawn shots (`runs/fix2-run/`, dump `runs/fix2-dump/`): all 49 native mesh shaders now start with the
 NaN stores, 47 use SIMD operations (the other 2 have no warp ops). The picture is the same as fix 1: green canopy, white
 shards, hazy top, no ground grass. One large stray leaf card appeared next to the rock on the left.
@@ -241,7 +241,7 @@ Changes 1 and 3 are in the pinned build (see the top of this page); change 2 is 
 
 ## 7. Runs and what was not done
 
-- Three emulator boots: two verify runs stopped after the spawn shots (`fix-run`, `fix2-run`) and one no-input dump
+- Three emulator boots: two checker runs stopped after the spawn shots (`fix-run`, `fix2-run`) and one no-input dump
   boot with `EDEN_NX2_FORCE_MESH_FALLBACK=1` (`fix2-emu`). The emulator config was unchanged (SHA-1 checked); the
   shared shader cache grew, as on every run.
 - Not done: a dump boot of the rebuilt `960f215` (not needed once the 7c7f723 dump proved the shaders identical);

@@ -14,6 +14,7 @@ from the code. What each one led to in the pinned build is a row in [../TRACKER.
 | Five compute shaders failing on MoltenVK main | [compute-buffer-bounds/README.md](compute-buffer-bounds/README.md): 37-buffer push descriptor sets overflow Metal's 31 slots | [repro/](compute-buffer-bounds/repro/): standalone Vulkan reproduction |
 | Native mesh shaders on Metal | [mesh-native-colours/README.md](mesh-native-colours/README.md): why native foliage was wrong | [mesh-threadgroup-memory/](mesh-threadgroup-memory/README.md), [mesh-fallback/](mesh-fallback/README.md), [metal-validation/](metal-validation/README.md) |
 | The game's shaders, extracted | [shader-extraction/README.md](shader-extraction/README.md) | |
+| The game's Nvidia shaders against their Metal translations | [shader-translation/README.md](shader-translation/README.md): faithful and bit-exact; a third of automatic-mip samples get the wrong mip on Apple (fix prototyped, not checked in game) | write-up in [guest-vs-metal-shaders/](shader-translation/guest-vs-metal-shaders/README.md), tools in [shader-compare/](shader-translation/shader-compare/README.md) |
 | The patch series on current Lichii (the pin's move of 2026-11-19) | [port-to-current-lichii/README.md](port-to-current-lichii/README.md) | |
 | The infinite jumpslash, played frame-perfect by a sloperinaGZ script | [infinite-jumpslash/README.md](infinite-jumpslash/README.md): why it works, the 50-frame loop and each value's window, the height formula | the script: [infinite_jump.txt](infinite-jumpslash/infinite_jump.txt) |
 | Alternatives to MoltenVK and to Lichii | [moltenvk-offramp/README.md](moltenvk-offramp/README.md) | [nxnative/](nxnative/README.md) |
@@ -22,6 +23,6 @@ from the code. What each one led to in the pinned build is a row in [../TRACKER.
 
 `logs/` holds two emulator logs the write-ups quote.
 
-Paths that start with `extractor/`, `emulator/pad/`, `emulator/debug/`, `emulator/memwatch/`, `dump/` or `dump-out/`
-belong to the glitch-research repository this one grew out of; they are not here. Run folders named `ab-<date>-<time>`
-are local run data under `tools/harness/runs/` and are not tracked.
+Paths that start with `extractor/` or `dump-out/` belong to the glitch-research repository this one grew out of;
+they are not here. Run folders named `ab-<date>-<time>` are local run data under `tools/harness/runs/` and are not
+tracked.

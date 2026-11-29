@@ -4,8 +4,8 @@ A reader for the game's shader archives and model materials, to predict pairs an
 from play. Planned on 2026-11-17 offline. Four game files were unpacked into a scratch folder (not kept): `Model.Product.110` bfsha, `MergeShader` bfsha, `ExternalBinaryString.bfres` and one model,
 `Model/Land_Deku_Room_A.Land_Deku_Candle_A_01.bfres`. Every statement below is marked **verified** (with how) or
 **assumed**. The scripts are in `scripts/decoder/` (`fsha.py`, `opts.py`, `keys.py`,
-`pairs.py`, `drawn.py`, plus `dynamic3_pairs.py`). The code that reads these files in the game was found with IDA:
-see `unfinished/…/main-decompile/` in the glitch-research repository.
+`pairs.py`, `drawn.py`, plus `dynamic3_pairs.py`). The code that reads these files in the game was found with IDA
+in the game's `main`.
 
 ## Verdict
 
@@ -46,16 +46,16 @@ reasons above.
 
 ## TODO
 
-Code location: Python in `extractor/shaders/`. That folder has `ootx`'s `.nup` reader, the existing
-`bnsh_extract.py`, and it is the project's own git. It writes to `dump-out/shaders/` (not committed). Only a
-small consumer goes into `wip/shader-prebuild/local/emulator-prebuild/lichii/tools/nx2-precompile/py/build_precompiled.py`: a
+Code location: Python in the game-file extractor, which lives outside this repository: it has `ootx`'s `.nup`
+reader and the existing `bnsh_extract.py`. Its outputs are game data and stay local. Only a
+small consumer goes into the prebuild worktree's `tools/nx2-precompile/py/build_precompiled.py`: a
 `--pair-rank FILE` option. The format readers do not go there, because they are specific to this game and
 `nx2-precompile` is the generic upstream PR. sloperina's `uishader.c` is GPL-3.0: use its offsets as facts and do
 not copy its code.
 
-1. **BFSHA option and key reader** (3–4 h, needs nothing). Write `extractor/shaders/bfsha_keys.py`. Per shading
+1. **BFSHA option and key reader** (3–4 h, needs nothing). Write `bfsha_keys.py` in the extractor. Per shading
    model it reads the static and dynamic options (name, choice strings, default, mask, word, shift), the key
-   table, and the map from program index to BNSH variation. It writes `dump-out/shaders/bfsha_keys.json` for the
+   table, and the map from program index to BNSH variation. It writes `bfsha_keys.json` for the
    four `.110` archives, the ApplicationPackage bfsha and MergeShader. The scratch `keys.py`/`opts.py` already do
    most of this for `Model.Product.110`. Required check: program count = BNSH variation count = the number of
    `varN` in `game.variations.tsv` for each BNSH (true for both shading models of `Model.Product.110`).
@@ -67,7 +67,7 @@ not copy its code.
    archive and shading-model names, then the dictionaries of options, parameters, attributes, samplers and render
    info. Then read each material's option choice strings. Resolve hashed names through
    `Shader/ExternalBinaryString.bfres` (see Evidence 1). Optional, 1 h: read Switch-Toolbox's BfresLibrary
-   source (it opens these files, per `refs/kabosune/custom-maps.md`) for how version 10 ties hashes to
+   source (it opens these files, per Kabosune's custom-maps notes) for how version 10 ties hashes to
    names and how per-material values override the shared block. Done means: the candle's two materials print as
    `Model`/`model` plus about 35 named options with values.
 4. **All models, then the go/no-go** (3–4 h; depends on steps 1 and 3). Stream every `Model/*.bfres.zs` (7,896
@@ -84,7 +84,7 @@ not copy its code.
    shortens this step.** `sub_431460` forces five options whatever the material says (`gsys_renderstate`,
    `gsys_alpha_test_func`, `gsys_alpha_test_enable`, `gsys_pass`, `gsys_display_face_type`) from a global table;
    read the rules from it (about half a day) rather than inferring them from data (up to 2 days).
-6. **Join and output** (2–3 h; depends on steps 4–5). Write `dump-out/shaders/material_pairs.json`: for each pair,
+6. **Join and output** (2–3 h; depends on steps 4–5). Write `material_pairs.json`: for each pair,
    the materials and models that reach it and the passes it is drawn in. Convert program → BNSH variation →
    fingerprints → Lichii `code_hash` through `inventory.json`. The extractor's `varN` is the BNSH variation index,
    **not** the program index (see Evidence 2).
@@ -96,7 +96,7 @@ not copy its code.
 9. **Optional, likely the better payoff: state from model files** (1.5–3 days; depends on step 3). Per mesh,
    read the vertex attribute formats, strides and buffer count (FVTX). Per material, read blend, depth and cull
    from render info. Feed them to `py/state_model_static.py` as a prior. Score it with the existing held-out test
-   (`eval/filecheck.py`, new vertex-side coverage now 148 of 403).
+   (`scripts/prebuild/filecheck.py`, new vertex-side coverage now 148 of 403).
 
 Total: steps 1–8 take 3–5 days. Steps 1–4 (about 1.5 days) are the decision point. Step 9 adds 1.5–3 days.
 

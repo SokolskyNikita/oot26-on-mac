@@ -31,7 +31,7 @@ def main(data, out):
     ax = fig.add_axes([0.335, 0.175, 0.625, 0.62])
 
     groups = [
-        ("V", "Harness V (tools/verify), 2026-11-16: median of 1,050 standing frames"),
+        ("V", "Harness V, 2026-11-16: median of 1,050 standing frames"),
         ("H", "Harness H (tools/harness), 2026-11-17/18: standing p50, each step an A/B in its own batch"),
     ]
     y = 0

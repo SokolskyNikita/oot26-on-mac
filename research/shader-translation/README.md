@@ -1,7 +1,6 @@
-# 2026-11-17: OOT-remake shader Metal compilation analysis
+# Shader translation: the game's Nvidia shaders against their Metal translations
 
-The game's Nvidia shaders compared with their Metal translations, offline. The session and its 2 sub-sessions
-(texture latency, argument-buffer cost) are archived.
+The game's Nvidia shaders compared with their Metal translations, offline.
 
 | Folder | What it holds |
 | --- | --- |

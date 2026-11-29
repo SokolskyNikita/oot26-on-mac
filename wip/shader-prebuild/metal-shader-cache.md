@@ -2,7 +2,7 @@
 
 What Metal keeps between launches, how big it can get, and how to see whether a compile was answered from it.
 Everything was found on an M4 Pro, macOS 27.0 / 27.0.1, on 2026-11-17, with standalone probes
-(`scripts/metal-probes/`) and the prebuild runs (`wip/shader-prebuild/local/emulator-prebuild/runs/`). Each claim is marked
+(`scripts/metal-probes/`) and the prebuild runs (labels as in [README.md](README.md)). Each claim is marked
 **measured**, **read** (disassembly or source), **reported** (a named public source) or **inferred**.
 
 ## Summary
@@ -36,7 +36,7 @@ com.apple.metal/16777235_467/functions.list
   against 1–3).
 - **The two halves of a pipeline cost very different amounts.** Changing the blend state or colour format costs
   about 200 ms (fragment half). Changing the vertex stride or vertex function costs about 10 ms (vertex half). A
-  depth format change costs 0 ms. **Measured** (`build/old-trees/compile-time/mtlx --pipe2`, one shader pair,
+  depth format change costs 0 ms. **Measured** (`tools/compile-time/mtlx.swift`, `--pipe2`, one shader pair,
   5 repetitions).
 - **Cold against warm.** In the prebuild app, 5,114 pipelines took 198.3 s cold and 3.5 s when prepared again
   (`t2`, `t3-warm-force`). The test program took 1,351 ms for its pipeline cold and 0.84 ms warm. **Measured.**
@@ -88,7 +88,7 @@ What the full prebuild passes showed (311,091 records, bundle id `io.github.zort
 | `t9-full-16G` | 17179869184 | Nothing was written (2³⁴ is 0 in 32 bits) |
 | `t10-full-4G` | 4294967295 | Files stayed at the default plateau, 1,244,053,504 and 1,220,706,304 bytes |
 | `t11`, `t13` | 2147483647 | Files grew to about 1.27 and 1.28 GB, then stopped |
-| `t14-warm-profile` | 2147483647 | A replay ran at about 45 records a second from the start, the cold rate (`runs/t14-sizes.txt` follows `runs/t6-sizes.txt` almost point for point) |
+| `t14-warm-profile` | 2147483647 | A replay ran at about 45 records a second from the start, the cold rate (its size samples followed `t6`'s almost point for point) |
 
 All of these fit the clamp. The plateaus of 1.16–1.19 GiB are 1 GiB plus slack from the 64 KiB heaps.
 

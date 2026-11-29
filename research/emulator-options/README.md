@@ -12,7 +12,7 @@ patches 0001–0005) plus the path-to-60fps fixes ([path-to-60fps](../path-to-60
 default from batch 4; MoltenVK PR #2901 and the mesh cull-mode fix from the evening of 2026-11-17; the shared JIT
 cache from 2026-11-18. Run folders named `ab-<date>-<time>` are local run data and are not tracked.
 
-All frame times are the median (p50) frame interval in ms, from the verify hook's per-present clock, in three
+All frame times are the median (p50) frame interval in ms, from the frame hook's per-present clock (`tools/harness/hook.m`), in three
 phases: standing at the Kokiri Forest spawn ("stand"), a fixed scripted walk ("walk"), and standing at the walk's end
 ("stand2"), written stand / walk / stand2. Run-to-run noise is about ±0.5–1 ms, so smaller differences are not
 results.
@@ -42,9 +42,9 @@ runs: `label`, `desc` (shown in the window title), `cfg` (qt-config keys), `env`
 - **Unlimited speed until Link is in the game** (`speed_limit` through the debug server, from ~1 s after launch):
   menus and the load run at 120 fps (the display's vsync cap) instead of 60. Back on before anything is measured.
 - **Debugger runs** (`"jsdbg"`): with `use_gdbstub` the guest is held at boot until a debugger continues it; the
-  harness attaches the lldb driver `jsdbg.py` (from the separate glitch-research repository this one grew out of)
-  only once the new log says the guest is held (a continue sent 0.07 s too early is lost and the guest waits
-  forever).
+  harness attaches the lldb driver `jsdbg.py` only once the new log says the guest is held (a continue sent 0.07 s
+  too early is lost and the guest waits forever). `jsdbg.py` is in the separate glitch-research repository this one
+  grew out of, so this option does not work from this repository alone.
 - **Other spec options:** `args` (Lichii launch flags, e.g. `-f`), `server_calls` (debug-server tools after settling,
   e.g. `capture_bundle`, `trace_record`, `jit_clear`; the harness settles again before measuring), `settle_s`.
 - **Window title** (main window only): `Lichii | <build> ‖ <session> · <run> · <attempt> · <step> ‖ <description>`,
@@ -52,7 +52,7 @@ runs: `label`, `desc` (shown in the window title), `cfg` (qt-config keys), `env`
 - Menus take ~2 s; launch to measuring ~40 s.
 - Queue several spec files in **one** `harness.py run` call: separate waiters that watch for the run before to end match
   their own command lines and wait forever.
-- Runs wait for builds of the project's trees (`wait_for_builds` in `harness.py`): builds first, measurements after.
+- Runs wait for builds of the project's trees (`wait_for_builds` in `engine.py`): builds first, measurements after.
 
 ## Results
 
@@ -298,7 +298,7 @@ at most once per 30 s (detected in `Core::RecordGuestPresent`, done by each core
 the debug server gains `jit_clear`.
 
 **Not adopted**, with the other small JIT tweaks: the per-compile log below shows the bigger lever is sharing
-compiled code between cores. The switch is in the pinned build (Lichii patch 0007), off unless set.
+compiled code between cores. The switch is in the pinned build (Lichii patch 0006), off unless set.
 
 A/B runs with the stutter trace, on an older MoltenVK and on the current one (`tools/diag/stutter.py` reads
 the stutter trace per phase; walk max frame and frames over 50 ms):
@@ -361,7 +361,7 @@ turns; load average 11–16 throughout (other work on the machine). p50 / p90 / 
 | Apple clang + ThinLTO + apple-m4 | 19.1 / 22.3 / 23.9 | 18.9 / 22.0 / 24.2 | ⚡ | 22.7 / 31.9 / 36.2 |
 | Upstream LLVM 23 + ThinLTO (lld) | 20.2 / 25.3 / 27.7 | 18.0 / 21.3 / 22.9 | ⚡ | 21.9 / 29.1 / 34.0 |
 
-Apple PGO (spec `pgo-compare`, before the cull fix): default 18.2 / 19.6 / 20.4 and 17.2 / 18.3 / 18.9 standing,
+Apple PGO (spec `pgo-compare`, not kept; before the cull fix): default 18.2 / 19.6 / 20.4 and 17.2 / 18.3 / 18.9 standing,
 PGO 16.4 / 20.4 / 21.2 and 17.4 / 19.2 / 20.5: the pairs disagree and every difference is within ~1 ms.
 
 **Verdict:** no compiler build is clearly better than the default build; the differences flip between runs and stay
@@ -440,20 +440,22 @@ blown out (white bloom, rainbow colours): a cold boot of the parallel load (21% 
 concurrently broke 2 of ~9 runs, silently (no compile or Metal error in the logs); no other build did in 150+. Likely
 a race in the concurrent compile path (unconfirmed). #2901 alone (compiles still serialised under the pipeline
 cache's lock) was clean in 14 of 14: 8 runs plus 6 safety boots (spec `p2901-safety`, not kept; `tools/harness/specs/cold-boot.json` repeats its cold and warm boot on the pinned build: 3
-cold, 3 warm, every screenshot scored by the harness's `clipped_pct`, worst 2.95%). Cold boots 99.7–100.7 s; a warm
-boot right after another 17.5 s.
+cold, 3 warm, every screenshot scored by the harness's `clipped_pct`, worst 2.95%). Cold boots 99.7–100.7 s without MoltenVK
+patch 0012 (below); a warm boot right after another 17.5 s.
 
-**In the pinned build:** MoltenVK with #2901 and the mesh cull-mode fix (library `17f76f69f2`; patches
+**In the pinned build:** MoltenVK with #2901 and the mesh cull-mode fix (patches
 `patches/moltenvk/0009-Merge-MoltenVK-PR-2901-frankea-Compile-pipeline-cach.patch` and
 `patches/moltenvk/0010-mesh-apply-the-pipeline-s-cull-mode-to-mesh-draws.patch`; #2901 adopted 2026-11-17 23:25, the
-cull fix 23:55), keeping keep-encoder and the mesh fixes. It has no pipeline-cache progress log (nothing to report:
-the load no longer compiles). The cull-mode fix removes the white specks at the cave wall: in the run that found the
+cull fix 23:55; the runs below used library `17f76f69f2`, #2901 plus the cull fix), keeping keep-encoder and the
+mesh fixes. It has no pipeline-cache progress log (nothing to report: the load does not compile). The cull-mode fix removes the white specks at the cave wall: in the run that found the
 fault, 0 of 30 frames speckled with the fix and 28 of 30 without; in an independent check with a separate build of
 the same patch, the unfixed reference had 27 of 30 and the fixed build 0 of 30 twice, same spot; standing
 17.1 / 20.0 / 21.5 ms p50 / p90 / p95 on the warm run, no visible frame cost
 ([mesh-white-specks](../mesh-white-specks/README.md)). The 78.8 s cold boot of the #2901 test build and the
-97.4–100.7 s of the pinned build come from different apps and runs; the difference was not looked into. The parallel
-load and #2905 are not used until the race is found.
+97.4–100.7 s of library `17f76f69f2` come from different apps and runs; the difference was not looked into. MoltenVK
+patch 0012 (slim texture classes) takes the pinned build's cold boot to about 72 s (97.8 → 71.7 s on the real
+folders, 2026-11-27; [TRACKER.md](../../TRACKER.md), row 22). The parallel load and #2905 are not used until the race
+is found.
 
 **Warm boots across many MoltenVK builds aren't comparable:** each build keeps its own copy of every shader in the Metal
 cache, which grew to 2.4 GB (`libraries.data` ~1.1 GB, rewritten on the fly), and older entries get evicted, so a build

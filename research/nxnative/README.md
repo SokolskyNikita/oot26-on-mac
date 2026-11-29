@@ -15,8 +15,11 @@ How claims are marked:
 The background is [`../moltenvk-offramp/README.md`](../moltenvk-offramp/README.md), section 5, which found the project.
 Lichii's setup is described in [`../../config/README.md`](../../config/README.md). The evaluation asks whether
 nxnative could replace Lichii for glitch research on the game: debugger breakpoints on game code, scripted input,
-the sloperinaGZ practice mod, frame-exact repeats. The tools named for that work (`jsdbg.py`, a DSU pad server, a
-list of jumpslash addresses) belong to a separate glitch-research repository and are not in this one.
+the sloperinaGZ practice mod, frame-exact repeats. Under Lichii that work runs through the harness
+([`tools/harness`](../../tools/harness/README.md)): input through Lichii's debug server (`input`,
+`input_sequence`), sloperinaGZ remote-control scripts through `harness.py do`, and lldb on game code through a spec
+that holds the game with the GDB stub on (`"jsdbg"`). The lldb logger `jsdbg.py` and the list of jumpslash
+addresses belong to a separate glitch-research repository and are not in this one.
 
 **Short answer:** **wait**, but keep watching. nxnative gives lldb on game code at `main+offset`, frame-stamped
 scripted input and a deterministic clock. It cannot load sloperinaGZ, and it has no frame advance and no savestates.
@@ -188,7 +191,7 @@ AI-assisted.
 | --- | --- | --- |
 | lldb breakpoints on game code at `main+offset` | **Yes, with caveats** | below |
 | Fixed 1/60 s game step | **Not by default; can be configured** | below |
-| Scripted input | **Yes, but not DSU** | below |
+| Scripted input | **Yes, through its own switches** | below |
 | sloperinaGZ (`subsdk9` plus `.ips`) | **No** | below |
 | Lichii save compatibility | **Not documented** | below |
 | Frame advance or savestates | **Not found** | below |
@@ -220,8 +223,8 @@ rewriter changed, which `main.changed.tsv` lists:
 At those addresses a breakpoint lands on a branch into the patch area, not on the original instruction. Before
 porting a breakpoint, its offset has to be checked against that file. There are other differences too:
 
-- There is no GDB stub: lldb debugs the host process itself, so the Lichii debugger scripts
-  (`jsdbg.py`, `boot_manual.sh`) would need rewriting.
+- There is no GDB stub: lldb debugs the host process itself, so the Lichii debugger setup (the harness's GDB-stub
+  spec and `jsdbg.py`) would need rewriting.
 - Heap addresses will differ from Lichii's, although the project says they are stable from run to run.
 - Breakpoints stop the whole host. Its watchdogs and its GPU submission may react to long stops; that is not
   documented either way.
@@ -261,8 +264,9 @@ HID. Scripting goes through environment switches instead ([`05-debugging.md`](ht
 - `DM_REC` records player 1's input as frame-stamped `DM_KEYS` steps. Replayed with the same build, the same save
   copy and the same `DM_DETCLOCK`, the project says it matches the recording read for read.
 
-*Inferred:* the glitch-research repository's DSU pad server would not plug in. A small adapter that writes `DM_CTL` lines would
-replace it. Frame-stamped `DM_KEYS` is a better fit for repeatable glitch setups than real-time DSU packets.
+*Inferred:* the harness's input paths (Lichii's debug server, sloperinaGZ remote control) would not plug in. A small
+adapter that writes `DM_CTL` lines would replace them. Frame-stamped `DM_KEYS` is close to the debug server's
+frame-exact `input_sequence`.
 
 **sloperinaGZ.** Not supported on `main`:
 
@@ -389,7 +393,7 @@ of malice. Nothing that looks malicious was found, but nobody could read this vo
   this repository (53–58 fps standing, 43–48 fps walking) and nxnative's own M4 Pro figures (48–59 fps), the gap is
   small or none.
 - **Against:**
-    - The main glitch-research tool, sloperinaGZ, does not load.
+  - The main glitch-research tool, sloperinaGZ, does not load.
   - There is no frame advance, and no savestates (Lichii has none either).
   - The default time step differs from the game's own and has to be switched off.
   - It costs an Xcode install, about 60 GB of disk, and trust in a fast-moving single-author codebase with

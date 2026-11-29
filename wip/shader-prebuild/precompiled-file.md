@@ -1,9 +1,9 @@
 # The precompiled file: how it is built, what is wrong in it, and how to make it smaller
 
-The builder is `tools/nx2-precompile/py/build_precompiled.py --static` in the Lichii worktree
-`wip/shader-prebuild/local/emulator-prebuild/lichii` (removed; [README.md](README.md) shows how to recreate it). The Mac state model is `py/state_model_static.py`. Local changes are in
-[patches/lichii-prebuild-on-pr1366.patch](patches/lichii-prebuild-on-pr1366.patch). Inputs and outputs are in
-`wip/shader-prebuild/local/emulator-prebuild/eval/out-all/`. Claims are **measured** (counts from the files or logs), **read**
+The builder is `tools/nx2-precompile/py/build_precompiled.py --static` in the Lichii worktree of
+[README.md](README.md), which shows how to recreate it. The Mac state model is `py/state_model_static.py` there.
+Local changes are in [patches/lichii-prebuild-on-pr1366.patch](patches/lichii-prebuild-on-pr1366.patch). The
+builder's inputs and outputs were local and are not kept. Claims are **measured** (counts from the files or logs), **read**
 (code) or **inferred**.
 
 ## What is in it
@@ -72,7 +72,7 @@ tested).
 The per-draw option `gsys_assign_type` is the render pass. Its choices are named in the shader archive:
 `material`, `cubemap`, `zonly`, `depthshadow`, `xlu_zprepass`, `visualize`, `dynamic0..3`, `user0`. 1,857 pairs are
 used only by `dynamic3` programs, and none of them was drawn in any cache. Dropping them keeps all 682 drawn pairs.
-**Measured** (`scripts/decoder/dynamic3_pairs.py` → `eval/out-all/drop-dynamic3.json`, applied with
+**Measured** (`scripts/decoder/dynamic3_pairs.py` → `drop-dynamic3.json`, applied with
 `--drop-pairs`).
 
 ### Warning when keys do not fit
@@ -81,7 +81,7 @@ used only by `dynamic3` programs, and none of them was drawn in any cache. Dropp
   split into provoking vertex and dynamic state flags).
 - At run time, a counter in `PipelineCache::PreparePrecompiled` logs how many records were skipped for not fitting
   the device.
-- Both changes are in the patch. The app in `prebuild/app/` predates the run-time log, so it needs a rebuild.
+- Both changes are in the patch. The run-time log has not been built into an app.
 - `LoadPipelinesV2` has the same silent skip for the disk cache and should get the same counter (not done).
 
 ## Still wrong (not fixed)

@@ -19,11 +19,12 @@ stock compare the pinned build with the same build minus one change, which is ho
 | Worst frame on the walk | 312–645 ms, in 3 of 3 runs | 51–60 ms, no hitch in 3 of 3 runs | without the shared JIT cache | [shared-jit-cache](research/shared-jit-cache/README.md) |
 | Map load | 26.1–26.6 s | 21.8–23.6 s | without the shared JIT cache | same |
 | Memory | 23.0 GiB | 20.0 GiB | without the shared JIT cache | same |
-| Cold boot (empty Metal shader cache) | 455–483 s | about 100 s | without MoltenVK #2901 | [emulator-options](research/emulator-options/README.md) |
+| Cold boot (empty Metal shader cache) | 455–483 s | 70.0–71.7 s | without MoltenVK #2901 and the slim texture classes | [emulator-options](research/emulator-options/README.md), [TRACKER.md](TRACKER.md) row 22 |
 | White specks on the Kokiri cave wall | 27 of 30 frames | 0 of 30 | without the cull-mode fix | [mesh-white-specks](research/mesh-white-specks/README.md) |
 
-The most recent runs (2026-11-19, the build `./build.sh` produces, three runs): walking 18.7 / 18.8 / 18.9 ms,
-standing after the walk 16.6 / 16.5 / 16.6 ms, boot to in-game 38.4 / 39.4 / 40.4 s.
+The validation runs of the pinned build (2026-11-19, three runs, before the slim texture classes, which leave the
+GPU code byte-identical): walking 18.7 / 18.8 / 18.9 ms, standing after the walk 16.6 / 16.5 / 16.6 ms, boot to
+in-game 38.4 / 39.4 / 40.4 s.
 
 ![The pinned build in Kokiri Forest](media/pinned-build.png)
 
@@ -51,7 +52,7 @@ The pins are in [versions.lock](versions.lock).
 | Part | Other people's open pull requests, merged in | Changes made here |
 | --- | --- | --- |
 | Lichii | [#1970](https://github.com/zortos293/Lichii/pull/1970) native Metal mesh shaders and Hypervisor backend (HyperCed), [#1902](https://github.com/zortos293/Lichii/pull/1902) (Terobyte) | size-based rule for which mesh shaders fall back to emulation; NaN guard; shuffle-free multiply for the game's upscaling network (output identical); CPU widening of 8-bit indices; list-indirect draws; shared JIT code cache on arm64, a port of [#2101](https://github.com/zortos293/Lichii/pull/2101) |
-| MoltenVK | [#2842](https://github.com/KhronosGroup/MoltenVK/pull/2842) and [#2843](https://github.com/KhronosGroup/MoltenVK/pull/2843) mesh shaders (dttdrv), [#2897](https://github.com/KhronosGroup/MoltenVK/pull/2897) (paulpan05), [#2901](https://github.com/KhronosGroup/MoltenVK/pull/2901) compile shaders on first use (frankea) | `maxPushDescriptors` 16; subgroup stages for mesh and task shaders; mesh position fix; keeping the Metal render encoder across barriers; cull mode applied to mesh draws; a frame profiler |
+| MoltenVK | [#2842](https://github.com/KhronosGroup/MoltenVK/pull/2842) and [#2843](https://github.com/KhronosGroup/MoltenVK/pull/2843) mesh shaders (dttdrv), [#2897](https://github.com/KhronosGroup/MoltenVK/pull/2897) (paulpan05), [#2901](https://github.com/KhronosGroup/MoltenVK/pull/2901) compile shaders on first use (frankea) | `maxPushDescriptors` 16; subgroup stages for mesh and task shaders; mesh position fix; keeping the Metal render encoder across barriers; cull mode applied to mesh draws; a frame profiler; an explicit pipeline cache id; slimmed texture classes in the Metal source of each shader library |
 | SPIRV-Cross | pinned at `98cbb7c0`, which has [#2721](https://github.com/KhronosGroup/SPIRV-Cross/pull/2721) (tksuoran) and [#2686](https://github.com/KhronosGroup/SPIRV-Cross/pull/2686) (dttdrv) | |
 
 Every change, with its measured effect and evidence, is a row in [TRACKER.md](TRACKER.md), next to what was tried
@@ -101,7 +102,7 @@ To run the game you also need your dump added as a game folder in Lichii and the
 | `tools/` | the measurement harness, the Vulkan-to-Metal state check, and the other measurement scripts |
 | [OOT-GLITCHES.md](OOT-GLITCHES.md) | the glitches known in the remake: what each does, who found it, which versions it works on |
 | `media/` | charts and before/after pictures, with the scripts and data that make them |
-| `build/`, `runs/` | source clones, build output and run data; not tracked |
+| `build/`, `tools/harness/runs/` | source clones, build output and run data; not tracked |
 
 ## Running it under test
 

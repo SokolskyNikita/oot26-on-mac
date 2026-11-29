@@ -8,7 +8,7 @@ branch `nx2`), standing at or walking from the Kokiri Forest spawn point, at 1x 
 post-processing off and GPU accuracy Low. Stock Lichii build 228 stands at 39.4–39.6 ms a frame (25 fps). The
 pinned build in this repository does not hold 60 fps (16.7 ms): its standing medians are 16.4–18.9 ms and its walking
 medians 18.7–23 ms, depending on run and harness. It also removes a walk hitch of 312–960 ms, boots from an empty
-Metal shader cache in about 100 s instead of about 8 minutes, and draws the foliage without the white specks that
+Metal shader cache in about 72 s instead of about 8 minutes, and draws the foliage without the white specks that
 native mesh shaders caused.
 
 Each claim is marked **measured** or **read** (from code or documentation). Run folders named `ab-<date>-<time>` or
@@ -18,7 +18,8 @@ by label are local run data and are not tracked.
 
 Two harnesses produced these numbers, and their figures for the same build differ by 1–2 ms:
 
-- **V**: `tools/verify` with a run script (copy in [patches/run.sh.txt](patches/run.sh.txt)), used on 2026-11-16.
+- **V**: an earlier single-run checker, driven by a run script (a kept copy of that script, which needs the checker:
+  [patches/run.sh.txt](patches/run.sh.txt)), used on 2026-11-16.
   The figure is the median of 1,050 standing frames; walking figures are medians of each of two 944-frame walks.
 - **H**: [`tools/harness`](../../tools/harness/README.md), used from 2026-11-17. It reports three medians per run:
   standing / scripted walk / standing again at the end of the walk ("stand / walk / stand2"), 300 or 600 frames per
@@ -39,7 +40,7 @@ stop turning into frame time.
 | 3d | All-in-one + Metal encoders kept open across pipeline barriers (alone, behind a switch) | 27.5 ms standing (V), 2.5 ms saved; encoders 1,073 → 701 a frame | MoltenVK no longer ends a blit or compute encoder at every pipeline barrier | this repository | same |
 | 3 | All-in-one + 3a–3d together | 18.6–19.1 ms standing (V); walks 19.7 and 20.0 ms in one full-route run | – | this repository | same |
 | 4 | 3 with keep-encoder switched on by default (2026-11-17) | 18.1 / 21.3 / 17.7 ms against 20.5 / 22.1 / 20.0 ms without it (H) | Keep-encoder became the default (`MVK_P60_NO_KEEP_ENCODER=1` turns it off) | this repository | [emulator-options](../emulator-options/README.md) |
-| 5 | + MoltenVK PR #2901 | Boot from an empty Metal cache 455–483 s → 78.8 s in the test build and 97.4–100.7 s in the pinned build; first boot of a new MoltenVK on a filled cache 206 → 15.4 s; standing 17.8 ms p50 against 18.5 ms (H); 14 of 14 boots with a clean picture | Shader libraries in Lichii's pipeline file are compiled when first used, not all at boot | MoltenVK PR #2901, frankea (open) | [emulator-options](../emulator-options/README.md) |
+| 5 | + MoltenVK PR #2901 | Boot from an empty Metal cache 455–483 s → 78.8 s in the test build and 97.4–100.7 s in the pinned build without patch 0012 (71.7 s with it); first boot of a new MoltenVK on a filled cache 206 → 15.4 s; standing 17.8 ms p50 against 18.5 ms (H); 14 of 14 boots with a clean picture | Shader libraries in Lichii's pipeline file are compiled when first used, not all at boot | MoltenVK PR #2901, frankea (open) | [emulator-options](../emulator-options/README.md) |
 | 6 | + mesh cull-mode fix | Frames with white specks at the Kokiri cave wall 27 of 30 → 0 of 30, twice; standing 17.1 ms p50 (p90 20.0, p95 21.5 ms) on the warm check run (H) | A mesh pipeline applies its own cull mode instead of the one the previous draw left | this repository | [mesh-white-specks](../mesh-white-specks/README.md) |
 | 7 | + one JIT code cache shared by the six guest cores, 512 MiB (`EDEN_NX2_SHARED_JIT_CACHE=512`): **the pinned build** | Walk hitches 3 of 3 runs → 0 of 3; worst walk frame 312–645 → 51–60 ms; walk p95 46.1–51.4 → 28.1–30.1 ms; map load 26.1–26.6 → 21.8–23.6 s; memory 23.5 → 20.5 GB; standing p50 18.7–20.7 → 18.5–18.9 ms (H, three runs each) | Guest code is compiled once into one cache larger than 128 MiB instead of six times into six private 128 MiB caches | this repository: a port of Lichii PR #2101 (zortos293, x86-64 only, open) to dynarmic's arm64 backend | [shared-jit-cache](../shared-jit-cache/README.md) |
 
@@ -97,9 +98,8 @@ release carries this fix (see "Upstream state").
 - A bilinear stand-in (`P60_OOT_BILINEAR=1` with the FSR switch): saves 8.0 ms; softer image. Off by default.
 - A shuffle-free multiply through workgroup memory: saves 5.7 ms; output bit-identical to the game's. On by default.
 
-A normal launch of the pinned build sets one variable, the App Nap opt-out `MVK_P60_NO_APPNAP=1` (the build had no
-launch environment before 2026-11-19), so it runs
-the game's own network with the shuffle-free multiply.
+A normal launch of the pinned build sets one variable, the App Nap opt-out `MVK_P60_NO_APPNAP=1`, so it runs the
+game's own network with the shuffle-free multiply.
 
 ### 3. Emulation-layer overhead (about 3.5 ms on the all-in-one)
 
@@ -190,7 +190,9 @@ same code compiled by each of the six cores. One shared cache, larger than 128 M
 **Measured** ([emulator-options](../emulator-options/README.md)). MoltenVK compiled every library in Lichii's
 pipeline file (about 4,700) one at a time at boot, so a boot after any change to the Metal cache took 455–483 s.
 MoltenVK PR #2901 compiles each library when it is first used. The 78.8 s (test build) and 97.4–100.7 s (pinned
-build) figures for a cold boot with #2901 come from different apps and runs; the difference was not looked into.
+build without patch 0012) figures for a cold boot with #2901 come from different apps and runs; the difference was
+not looked into. MoltenVK patch 0012 gives each library only the texture-class methods it calls, which takes the
+pinned build's cold boot from 97.8 to 71.7 s (2026-11-27, [TRACKER.md](../../TRACKER.md), row 22).
 
 ### 8. White specks: mesh draws ran with a left-over cull mode
 
@@ -263,7 +265,7 @@ States as checked on 2026-11-19, from [TRACKER.md](../../TRACKER.md), "Upstream"
 | Number | Author | What | State | In the pinned build |
 | --- | --- | --- | --- | --- |
 | Lichii PR #1970 | HyperCed | Better macOS support with Hypervisor (native mesh shaders, per-shader fallback, Hypervisor CPU backend) | open (head now `b697762630`) | at `1f76c9ff56`, with this repository's demotion rule |
-| Lichii PR #2022 | RomainROCH | Skip failed mesh pipelines when seeding vertex-input lenders | merged 2026-11-17 | at `f1f0dcc13a` |
+| Lichii PR #2022 | RomainROCH | Skip failed mesh pipelines when seeding vertex-input lenders | merged 2026-11-17 | in the base `d2ca32974d` |
 | Lichii PR #1902 | Terobyte | Skip native uniform bank re-uploads whose bytes did not change | open | at `c7e22dabc9` |
 | Lichii PR #2101 | zortos293 | One x64 A64 code cache shared by a process's cores | open | ported to arm64 |
 | Lichii issue #2180 | SokolskyNikita | Shared JIT code cache for the arm64 backend: offering a PR | open, 2 bot replies | – |
@@ -292,9 +294,10 @@ States as checked on 2026-11-19, from [TRACKER.md](../../TRACKER.md), "Upstream"
 
 ## Open questions
 
-1. **Current Lichii.** Every comparison is against stock build 228 (2026-11-15); Lichii is at build 341 as of
-   2026-11-19, and PR #2022 has since merged. Lichii `nx2` of 2026-11-16 was 7 ms slower than 228 with the same old
-   MoltenVK (46.4 against 39.5 ms); not bisected (142 commits apart).
+1. **Stock Lichii after build 228.** Every stock comparison is against build 228 (2026-11-15); Lichii is at build
+   341 as of 2026-11-19. Lichii `nx2` of 2026-11-16 was 7 ms slower than 228 with the same old MoltenVK (46.4
+   against 39.5 ms); not bisected (142 commits apart). The pinned series on `nx2` `d2ca32974d` (after build 341)
+   measured the same as on the older base ([port-to-current-lichii](../port-to-current-lichii/README.md)).
 2. **The CPU-to-GPU hand-off.** GPU work is 15.5–16.4 ms but standing frames are 17–19 ms. Located: a gap of about
    2 ms after the end-of-frame flush, downloads of GPU-written buffers that could happen only when needed (up to
    1.0 ms), occlusion queries that could accumulate once per command buffer (up to 0.5 ms). Whether the idle comes
@@ -305,8 +308,8 @@ States as checked on 2026-11-19, from [TRACKER.md](../../TRACKER.md), "Upstream"
    against 44 s, but 2 of 26 boots had a corrupted picture with clean logs. Its cause is not found, and the backend
    was never compared with the shared JIT cache. See [emulator-options](../emulator-options/README.md) and
    [TRACKER.md](../../TRACKER.md).
-4. **One blown-out picture on 2026-11-19.** One run of the build installed before this one (the same source) had white and pink over the whole
-   scene (58.7% clipped pixels against a normal 2.9–3.3%) with normal frame times. The next eight runs were clean,
+4. **One blown-out picture on 2026-11-19.** One run of the build installed that day (the same source as the pin)
+   had white and pink over the whole scene (58.7% clipped pixels against a normal 2.9–3.3%) with normal frame times. The next eight runs were clean,
    and 58 earlier scored runs of the JIT builds had none. Cause not found.
 5. **Keep-encoder elsewhere.** Its code was reviewed, but on screen only the Kokiri spawn and walking routes were
    checked.
@@ -335,9 +338,10 @@ States as checked on 2026-11-19, from [TRACKER.md](../../TRACKER.md), "Upstream"
 | Metal validation run | [metal-validation](../metal-validation/README.md) |
 | Alternatives to MoltenVK | [moltenvk-offramp](../moltenvk-offramp/README.md) |
 | nxnative evaluation | [nxnative](../nxnative/README.md) |
+| The patch series on current Lichii (the pin's base) | [port-to-current-lichii](../port-to-current-lichii/README.md) |
 | Vulkan-to-Metal raster state check (found the cull fault) | [tools/statecheck](../../tools/statecheck/README.md) |
 | Prebuilt shaders against first-visit stutter (unfinished) | [wip/shader-prebuild](../../wip/shader-prebuild/README.md) |
-| Nvidia shaders against their Metal translations (unfinished) | [wip/shader-metal-analysis](../../wip/shader-metal-analysis/guest-vs-metal-shaders/README.md) |
+| Nvidia shaders against their Metal translations | [shader-translation](../shader-translation/README.md) |
 
 ## Files
 

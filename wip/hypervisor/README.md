@@ -1,5 +1,7 @@
 # Hypervisor CPU backend: unfinished work
 
+The owner stopped this thread on 2026-11-23. It is kept as the record of the work.
+
 Everything that survives of the work on Lichii's Hypervisor.framework CPU backend, collected so it can be resumed.
 Paths are relative to the `oot26-on-mac` root unless they start with `/`. Every claim is tagged:
 **[measured]** (from a harness run), **[code]** (read from the source), **[suspected]** (a hypothesis nobody has
@@ -27,7 +29,7 @@ the Hypervisor boots may be that fault and not the read path.
   (`InterpretAccess`) so the GPU caches hear about the write.
 - **Why it matters [measured].** Kokiri Forest spawn, 300-frame walk and stand, two runs each, MoltenVK with PR
   2901 and the mesh cull-mode fix (sha1 `17f76f69f2`), load average 6 to 12 (other sessions' builds), batch
-  `tools/harness/runs/ab-20261118-000958`. Both apps predate the shared JIT code cache now in the pinned build.
+  `tools/harness/runs/ab-20261118-000958`. Both apps predate the shared JIT code cache of the pinned build.
 
   | | Walk p50 / p95 / max (ms) | Frames > 50 ms in the walk | Stand p50 / p95 (ms) | Spawn after |
   | --- | --- | --- | --- | --- |
@@ -35,8 +37,8 @@ the Hypervisor boots may be that fault and not the read path.
   | Hypervisor, `03-hvf-final.patch` defaults | 17.5 / 19.7 / 34 and 18.0 / 20.5 / 27 | 0 and 0 | 16.7 / 17.7 and 16.7 / 17.8 | 20.0 s |
 
   The JIT's 450-650 ms walk frame is its code-cache flush; Hypervisor has none. The pinned build's shared JIT cache
-  (512 MiB) has since reduced the JIT's hitch (its own validation: walk p95 28-30 ms, worst 51-60 ms), but
-  Against it (2026-11-19, 1,800-frame walk, run `ab-20261119-144645`): Hypervisor 19.2-19.6 / 22.9-23.5 ms p50 / p95
+  (512 MiB) reduces the JIT's hitch (its own validation: walk p95 28-30 ms, worst 51-60 ms). Against the pinned
+  build (2026-11-19, 1,800-frame walk, run `ab-20261119-144645`): Hypervisor 19.2-19.6 / 22.9-23.5 ms p50 / p95
   and p99 26.5-27.0 ms, the JIT 20.0 / 23.7 ms and p99 28-31 ms; loads in about 20 s against 39 s. Table in
   [wip/walk-tail](../walk-tail/README.md).
 
@@ -65,10 +67,55 @@ protection, so the next write faults again and finds the page marked.
 line "became GPU-cached while its protection was being lifted" counts the re-protections; it did not fire in about
 40 boots [measured]. The JIT is unaffected in frame time by mark-before-protect [measured, one run].
 
-**Store interpreter cleared [measured]:** `scripts/hvf-interp-test/` runs random instructions on the Mac's CPU and
-through the interpreter and compares: 0 mismatches in 1.26 million compared instructions (890,463 general
-loads/stores, 110,419 single-element `ST1`/`LD1`, 262,577 `DC ZVA`). Thin coverage: `STLR`/`LDAR` about 50,
-literal loads none.
+**The race step by step [code].** The GPU side holds its own range lock (`counter_guard`) while it caches a region;
+the CPU fault handler does not take it. The handler's branch for a page that is protected but not marked
+(`arm_hvf.cpp:612`) exists for a real case, a read trap disarmed just after its page left the cache, and a write
+fault between steps (1) and (2) takes the same branch:
+
+| Step | GPU thread | vCPU |
+| --- | --- | --- |
+| 1 | Protects the region; kicks the vCPU out to flush its TLB | In the middle of a `memset` or `memcpy` over that region |
+| 2 | Still waiting for the other vCPUs to flush | Re-enters, the next store faults |
+| 3 | | Handler: page is protected, type is still plain memory, so it makes the page writable again |
+| 4 | Marks the page as cached | Keeps writing, with no faults |
+
+The window is not narrow: step 1 throws every vCPU out of the guest, and the vCPU that was writing the region is
+the one most likely to fault on it straight after. A buffer the game rewrites every frame then keeps its old
+contents on the GPU side, which fits a HUD that goes missing and a band that stays dark.
+
+**What the logs said before patch 01 [measured]** (run `ab-20261117-160732`, `hvf-stats`, exit counters every
+10 s): in each period a few write faults were neither interpreted nor turned into an invalidation.
+
+| Period | Write faults / s | Interpreted / s | Difference / s |
+| --- | --- | --- | --- |
+| 3 | 375,629 | 375,627 | 2 |
+| 4 | 386,005 | 386,003 | 2 |
+| 5 | 382,260 | 382,257 | 3 |
+| 6 | 383,442 | 383,441 | 1 |
+| 7 | 393,943 | 393,942 | 1 |
+
+The rates are whole numbers per second over 10 s, so a difference of 1 to 3 is roughly 10 to 35 faults a period.
+The log has no backend error, which an access to unmapped memory would print, so the branch fired a few times a
+second. The counters cannot tell the leftover case from the race; patch 01 can. With it, the 25 warnings came from
+four store sites: `0x873ffdec` (9), `0x81d36f98` (6), `0x873fff00` (3) and `0x81d36ec4` (3), with `main` at
+`0x80a66000`. A narrower race is left with patch 02 alone (the handler reads the type of a page with a real
+leftover protection just before the GPU thread caches it); 03's re-protect closes it.
+
+**Store interpreter cleared [measured]:** `scripts/hvf-interp-test/` runs each instruction twice from the same
+random registers and memory, once on the Mac's CPU and once through the interpreter, and compares registers and
+memory. The general loads and stores run through the emulator's own built object (`interpreter_visitor.cpp.o`);
+`DC ZVA` and the single-element `ST1`/`LD1` sit inside `arm_hvf.cpp` between Hypervisor.framework calls, so the
+test runs a copy of that code. 8 million random instructions (seeds 3 and 4), 0 mismatches in the 1.26 million that
+were compared (890,463 general loads/stores, 110,419 single-element `ST1`/`LD1`, 262,577 `DC ZVA`); most random
+encodings are not accesses the interpreter takes, or point outside the test memory. Thin coverage: `STLR`/`LDAR`
+about 50, literal loads none. Two kinds of instruction are run by the interpreter but fault on a real CPU, and
+compiled game code contains neither: a load or store that writes back into its own base register, and an
+acquire/release access at a misaligned address.
+
+**Also read and found sound [code].** TLB shootdown (`hvf_vm.cpp`, `RunThread`): a page that loses access is
+flushed on every vCPU before `Protect` returns; the generation counter and the `in_guest` flag cover a vCPU entering
+the guest while the flush is requested. Interpreted stores reach `WriteToRasterizer` through `WriteBlock` and
+`ZeroBlock`, the same function the JIT's slow path reaches through `Write<T>`.
 
 ## 3. Loop runner and tuning
 
@@ -82,6 +129,17 @@ over GPU-cached pages) and was 3-5 ms a frame slower than the JIT.
 - `EDEN_NX2_HVF_BURST=N`: the same for consecutive loads and stores only.
 - `EDEN_NX2_HVF_DIRTY_ONLY`: write back only changed registers after interpreting. 03 makes it on by default.
 - Also in the patch: `EDEN_NX2_HVF_STATS` (exit counters every 10 s), `_CTL`, `_SITES`, `_RAW_COUNTER`.
+
+**First speed runs [measured]** (run `ab-20261117-204540`, one run each, Kokiri Forest spawn, load average 9 to
+16; ms):
+
+| Run | Backend and switches | Walk p50 / p95 / max | Stand p50 / p95 / max | Spawn after |
+| --- | --- | --- | --- | --- |
+| `hvffast-jit` | JIT, unpatched | 22.4 / 43.1 / 650 | 18.4 / 24.8 / 50.1 | 42.9 s |
+| `hvffast-jit-fix` | JIT, render fix | 21.6 / 34.4 / 124 | 18.0 / 22.6 / 43.1 | 78.3 s |
+| `hvffast-plain` | Hypervisor, render fix | 25.7 / 28.8 / 32.2 | 24.2 / 28.9 / 40.2 | 18.8 s |
+| `hvffast-loop` | Hypervisor, render fix, `EDEN_NX2_HVF_LOOP=256`, `EDEN_NX2_HVF_DIRTY_ONLY=1` | 17.5 / 19.4 / 21.7 | 16.7 / 18.1 / 20.0 | 19.8 s |
+| `hvffast-burst` | Hypervisor, render fix, `EDEN_NX2_HVF_BURST=32`, `EDEN_NX2_HVF_DIRTY_ONLY=1` | 18.6 / 20.7 / 22.4 | 16.9 / 20.0 / 26.5 | 18.8 s |
 
 **Tuning [measured]** (same batch and conditions as section 1, walk p50 ms, two runs):
 
@@ -121,10 +179,11 @@ calls `GrantCachedPageRead`, making the page readable; nothing removes that perm
 Later reads see the guest copy without asking the GPU, so reactive flushing stops working for that page after its
 first read. Stale read-backs (exposure, culling results) would give these pictures, timing-dependent per boot.
 
-**Untested fix [code]:** in 03, `EDEN_NX2_HVF_INTERPRET_READS=1` makes the handler interpret every load from a
-GPU-cached page (when read traps are off) instead of opening the page, and adds `read_interpreted` to the exit
-statistics. It is opt-in, so 03's default is the behaviour that was measured. The binary carrying it has never been
-booted.
+**Fix not tested against the corruption [code, one boot]:** in 03, `EDEN_NX2_HVF_INTERPRET_READS=1` makes the
+handler interpret every load from a GPU-cached page (when read traps are off) instead of opening the page, and adds
+`read_interpreted` to the exit statistics. It is opt-in, so 03's default is the behaviour that was measured. An app
+built from 03 booted three times in run `ab-20261119-144645` (two with defaults, one with the switch; a second boot
+with the switch was cut off), all with clean pictures; four boots say nothing about a 1-in-12 rate.
 
 **Also not excluded [suspected]:** the shared MoltenVK (corruption seen only after the #2901 + cull-fix swap), and
 the loop runner's add/compare/branch emulation (read line by line, but only loads and stores were tested against
@@ -158,10 +217,10 @@ corruptions had clean logs.
 ## 6. What is here and how it maps onto the pinned source
 
 The patches were made against the series pinned until 2026-11-19 (`8c0558a3d3` plus 8 patches); what follows
-describes that source. On the series pinned now (`d2ca32974d` plus `patches/lichii/0001`-`0007`, branch `gold` in
+describes that source. On the pinned series (`d2ca32974d` plus `patches/lichii/0001`-`0007`, branch `gold` in
 `build/src/lichii`) all three pass `git apply --check` (2026-11-19, not built). The three files the Hypervisor patches touch (`src/core/arm/hvf/arm_hvf.cpp`,
 `src/core/memory.cpp`, `src/core/memory.h`) are byte-identical in every commit from 0001 (`a5ec919891`, the PR
-#1970 merge) to `gold`, and in the tree (HEAD `44532bbe15`, since deleted) they were made
+#1970 merge) to `gold`, and in the tree (HEAD `44532bbe15`) they were made
 against. So every patch here was made against "the series from 0001 on", and all of them apply.
 
 | File | What | Applies to `gold`, `gold~1`, `gold~2` |
@@ -173,11 +232,9 @@ against. So every patch here was made against "the series from 0001 on", and all
 | `scripts/make-final.py OUTDIR` | Generates 03 from the pristine files of `build/src/lichii` + the experiments patch + 01 + 02 | Reproduces `patches/03-hvf-final.patch` byte for byte (checked 2026-11-19, with the files' times set to the ones in 03's headers) |
 | `scripts/build-final.sh [BUILD [NAME]]` | Builds `build/hvf/app-NAME/lichii.app` from 03 by recompiling two `.cpp` files into a copy of a build tree's `libcore.a` and relinking; never touches the source or the build tree | Needs `build/src/lichii/BUILD/compile_commands.json` (default `build/release`, made by `./build.sh`) and the pinned app |
 | `scripts/build-apps.sh` | Builds the race test apps (`build/hvf/app-hvfrace-base/-diag/-fix/-fast`) the same way | Same, `build/release` only |
-| `tools/harness/persist.py` (moved there) | Per-pixel persistence of white over a burst; `picture_metrics(png)`: `clipped_pct`, `vivid_pct`, `corrupt` (clipped > 15 % or vivid > 0.15 %) | Used by the harness on every run |
+| `tools/harness/persist.py` | Per-pixel persistence of white over a burst; `picture_metrics(png)`: `clipped_pct`, `vivid_pct`, `corrupt` (clipped > 15 % or vivid > 0.15 %) | Used by the harness on every run |
 | `scripts/hvf-interp-test/` | Interpreter-vs-CPU differential test (`run.sh N SEED`; needs `LICHII=` a built tree) | Its copy of the `DC ZVA`/`ST1` code must track `arm_hvf.cpp` |
-| `specs/*.json` | Harness specs: `hvfrace`, `hvffast`, `final-tune` (section 3 batch), `shards-rate`, `read-path`, `walk5`, `wall`, `kokiri-debug`, `resave` | Apps are `${REPO}/build/hvf/app-NAME/lichii.app` (none built yet) or, for the JIT reference that was `app-mvkp2901`, the pinned app `${REPO}/build/app/lichii.app` |
-| `render-bug-writeup.md` | The full original write-up, sections 1-6 (paths rewritten) | |
-| `rendering-faults/README.md` | Catalogue of every rendering fault found up to 2026-11-17 and a playbook for the next one | General, not Hypervisor-specific |
+| `specs/*.json` | Harness specs: `hvfrace`, `hvffast`, `final-tune` (section 3 batch), `shards-rate`, `read-path`, `walk5`, `wall`, `kokiri-debug`, `resave` | Apps are `${REPO}/build/hvf/app-NAME/lichii.app` or, for the JIT reference that was `app-mvkp2901`, the pinned app `${REPO}/build/app/lichii.app` |
 
 **Paths in the scripts and specs.** The scripts find the repository with `git rev-parse --show-toplevel` and use
 this layout: the pinned Lichii source `build/src/lichii` (branch `gold`; `LICHII_SRC` for another tree) and its build
@@ -189,8 +246,7 @@ shader caches stay valid; a different library makes the next boot compile every 
 `nx2_switches.txt` (which turns on the shared JIT cache; the Hypervisor backend does not use the JIT for game code)
 and the pinned Info.plist. Specs name apps as `${REPO}/…`, which the harness expands.
 
-**Running the scripts.** Nothing here has been built or run since the recovery. From the repository root, after
-`./build.sh`:
+**Running the scripts.** From the repository root, after `./build.sh`:
 
 ```bash
 python3 wip/hypervisor/scripts/make-final.py /tmp/hvf-final   # optional check: diff /tmp/hvf-final/hvf-final.patch with patches/03
@@ -213,7 +269,7 @@ cd tools/harness
 ./harness.py run ../../wip/hypervisor/specs/wall.json           # bursts at the cave wall (build-apps.sh's apps, app-hvfrace-ltojit)
 ./harness.py run ../../wip/hypervisor/specs/kokiri-debug.json   # cave-wall bursts under several switches, on the pinned app
 ./harness.py run ../../wip/hypervisor/specs/walk5.json          # 5-minute walks (app-hvf-final-lto, app-hvfrace-ltojit)
-./harness.py run ../../wip/hypervisor/specs/resave.json         # load the forest save and hold; rm wip/hypervisor/local/HOLD to go on
+./harness.py run ../../wip/hypervisor/specs/resave.json         # load the forest save and hold; ./harness.py release to go on
 ```
 
 `app-hvf-final-lto` needs a ThinLTO build tree (`scripts/build-final.sh build/release-lto hvf-final-lto`), and
@@ -221,49 +277,31 @@ cd tools/harness
 `libMoltenVK.dylib`. `./build.sh` makes neither, so `wall.json`'s last run and `walk5.json` need such a tree
 configured by hand first. `walk5.json` also needs a Gerudo Valley save (`GerudoValley_Child`).
 
-**Harness changes**, merged into `tools/harness/harness.py` on 2026-11-19 and documented in its README:
-`build_wait: false` (do not wait for builds), `resave: true` (Plus, R, A, Up, A, B
-right after the load), `hold_file` / `hold_max_s` (hold the game for manual debug-server calls), `walk_shots`
+**Harness options** this work uses, in `tools/harness/` (`runplan.py`, `engine.py`, `measure.py`) and documented in
+its README: `build_wait: false` (do not wait for builds), `resave: true` (Plus, R, A, Up, A, B
+right after the load), `"hold": true` / `hold_max_s` (hold the game for manual debug-server calls), `walk_shots`
 (screenshot per walk chunk; changes the walk, do not combine with an end burst), `stand_frames`, `at_end` (steps
 from `tools/speckcheck/speckhunt.py`), `leash_m` (turn round when that far from the start, for long walks; never
 run), and for every run a `picture` score in `result.json` plus `on_corrupt` steps that run only on a corrupted
 boot (`on_corrupt` has never triggered; the score rated the two smoke runs of 2026-11-19 clean). Each option is off
-unless a spec sets it. `harness.py` imports `persist` from its own folder and `speckhunt` / `whitecount` from
-`tools/speckcheck/` (a newer superset of the copy that was in `97efae6`). `scripts/run-ab.py`, which ran a worktree
-copy of the harness, is gone: the main harness has the options now.
-
-**Rendering-faults catalogue.** Written before the white specks were solved: its section 2.2 says "fix in
-progress"; the fix (MoltenVK mesh cull mode) is now in the pinned build, see `research/mesh-white-specks/`. Two
-tools it names, `pairdiff.py` and `metal-validation/run_to_spawn.sh`, are not in this repository.
+unless a spec sets it. `measure.py` imports `persist` from its own folder and `speckhunt` / `whitecount` from
+`tools/speckcheck/`.
 
 ## 7. Built apps and run data on disk
 
 | Item | State |
 | --- | --- |
-| `app-hvf-final` (deleted 2026-11-19 with the old build trees; rebuild with `scripts/build-final.sh`) | Binary 2026-11-18 00:43, sha1 `b3fde34a2d0e…`; carries 03 exactly (contains `EDEN_NX2_HVF_INTERPRET_READS` and the re-protect log text, no `EDEN_NX2_HVF_GRANT_READS`); MoltenVK `17f76f69f2`; hypervisor entitlement present; `nx2_switches.txt` without the shared-JIT line; built from the old tree's `build/release`, so no shared JIT cache. Never booted in this exact form |
-| `app-hvfx` (deleted 2026-11-19) | 2026-11-17 16:27, sha1 `5c1bf286719e…`: the earlier burst/loop experiments only (no race fix), old MoltenVK `aa7120ae18` |
-| Source trees | No tree under `build/` carries any of these changes; `build/src/lichii` and the old trees (`build/old-trees/path-60/lichii` have only upstream's `EDEN_NX2_HVF_STATS`. The two `mvk-backups/*.tar` hold no Hypervisor files. `mvk-backups/app-hvf*.libMoltenVK.before-cullfix-*.dylib` are only MoltenVK copies |
-| Run folders in `tools/harness/runs/` | `ab-20261117-160732` (15 MB: `hvf-r1`, `hvf-r2`, `hvf-stats`), `-203916` (3.9 MB: `hvfrace-diag`, `hvfrace-fix`), `-204540` (12 MB: `hvffast-*`, 6 runs), `ab-20261118-000511` (2 MB: `fin-smoke`), `-000958` (34 MB: 17 `fin-*` runs), `-002819` (22 MB: `shards-hvf-r1`…`r10`, `shards-jit-r1`, an incomplete `shards-jit-r2`). Gone: every `wall-*`, `long-*`, `kdbg-*`, `walk5-*`, `rd-*` run |
+| Apps | None on disk: `build/hvf/` does not exist. `scripts/build-final.sh` and `scripts/build-apps.sh` rebuild them. The `app-hvf-final` of run `ab-20261119-144645` was the one `build-final.sh` makes (`build/hvf/app-hvf-final`) |
+| Source trees | No tree under `build/` carries any of these changes; `build/src/lichii` has only upstream's `EDEN_NX2_HVF_STATS` |
+| Run folders in `tools/harness/runs/` | `ab-20261117-160732` (`hvf-r1`, `hvf-r2`, `hvf-stats`), `-203916` (`hvfrace-diag`, `hvfrace-fix`), `-204540` (`hvffast-*`, 6 runs), `ab-20261118-000511` (`fin-smoke`), `-000958` (17 `fin-*` runs), `-002819` (`shards-hvf-r1`…`r10`, `shards-jit-r1`, an incomplete `shards-jit-r2`), `ab-20261119-144645` (`hv-default-1/2`, `hv-readfix-1/2`, `hv-jit-control`). Local run data, not tracked |
 
-## 8. Recovered from / missing
+## 8. Not kept
 
-| Artefact | Recovered from | Completeness |
-| --- | --- | --- |
-| Patches 01, 02 | Commit `97efae6` | Complete |
-| `03-hvf-final.patch` | Regenerated with the recovered `make-final.py` from the old tree's files (unchanged since) + the tracked experiments patch + 01/02 | Complete; 498 lines like the original. Not byte-compared with the lost original (the original file is gone), but its generator is the exact final version and its inputs are unchanged |
-| `make-final.py` | Final `Write` replayed with its three later in-place edits from the transcript; matches the file-history copy except the last edit (opt-in switch), which the transcript has | Complete |
-| `build-final.sh` | Transcript (heredoc) | Complete |
-| `build-apps.sh`, `run-ab.py`, interpreter test | Commit `97efae6` (also identical in file history) | Complete |
-| Specs `hvfrace`, `hvffast`, `wall`, `kokiri-debug`, `resave` | Commit `97efae6` | Complete. One-off specs deleted before the end (`longwalk`, `hvffast-loop-watch`, `kokiri-debug2/3`, `resave-check`) are still in `97efae6` if needed |
-| Specs `final-tune`, `shards-rate`, `read-path`, `walk5` | Transcript (Python heredocs replayed in order) | Complete, final versions |
-| Write-up sections 1-4 | Commit `97efae6` | Complete |
-| Write-up sections 5-6, status line | Transcript (heredoc), replayed onto the commit's file | Complete |
-| `harness.py` options (`build_wait`, `stand_frames`, `at_end`, `walk_shots`, `hold_file`, `resave`) | Commit `97efae6` | Complete |
-| `harness.py` `leash_m`, `picture` score, `on_corrupt`; README text | Transcript, replayed; result identical to the file-history copy of `harness.py` and the harness README | Complete |
-| `persist.py` incl. `picture_metrics` | Commit `97efae6` + transcript edit | Complete |
-| Rendering-faults catalogue | Commit `97efae6` + one later transcript edit; identical to the file-history copy | Complete |
-| "Where it stopped" note and the white-specks shader-bundle index | Transcript / commit | Superseded by this README; not copied |
-| Offline shader bundles and GPU tests (white specks) | Were in an ignored `local/` folder of a removed worktree | Missing. Game code; the specks are solved |
-| Diagnostic for step 1 of section 5 | Never written | Missing |
-| Test apps `app-hvfrace-*`, `app-hvf-final-lto` and the build folders | Deleted | Rebuildable with the scripts |
-| Runs `wall-*`, `long-*`, `kdbg-*` | Deleted | Missing; their results are in `render-bug-writeup.md` and the catalogue |
+- `patches/03-hvf-final.patch` is regenerated by `scripts/make-final.py` from unchanged inputs; it has the same
+  length (498 lines) as the patch that built the 2026-11-18 app, but was never byte-compared with it.
+- The diagnostic for step 1 of section 5 was never written.
+- The offline shader bundles and GPU tests of the white specks (game code; the specks are solved).
+- The `wall-*`, `long-*`, `kdbg-*`, `walk5-*` and `rd-*` runs. The wall runs (window bursts of 30 at the Kokiri
+  cave wall) found the white specks on every setup: unpatched JIT 23 of 30, JIT with mark-before-protect 27,
+  Hypervisor with the render fix 30, ThinLTO JIT 29, so not a fault of the CPU backend or memory tracking. The
+  specks were a MoltenVK cull-mode fault, fixed in the pinned build (`research/mesh-white-specks/`).

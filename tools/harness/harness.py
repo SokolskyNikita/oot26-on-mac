@@ -33,22 +33,8 @@
 `run`, `warm`, `play`, `hold`, `check` and `each` take the emulator lock themselves (lock.py) and wait for it; under a lock this process already
 holds (`lock run -- ...`), they use that one. Run with uv (the shebang does): the picture checks need pillow and numpy.
 
-SPEC.json is a list of runs: {"label", "cfg": {key: value}, "env": {NAME: VALUE}, "server": true,
-"app": path, "poll_hz": 0, "repeat": 1}. Each run:
-
-1. restores ~/.config/lichii/qt-config.ini from the master (qt-config.ini.harness-master beside it), then sets
-   `cfg` (key=value plus key\\default=false); with "home" (or $OOT26_LICHII_HOME), the private data root's copies;
-2. launches the app with the verify frame hook (frames.bin, one timestamp per presented frame), the debug server
-   (unless "server": false) and MVK_P60_NO_APPNAP=1;
-3. loads the save named in config.json (a spec's "save" overrides it): a save of the library ("save_library"),
-   which replaces every slot of the game's save folder and is left there after the run; else a map name from the saves' captions, the newest save with it, or an error when there is none. Each menu screen, the list's cursor, the loading
-   screen and the arrival in the game are read from the game's UI manager in memory, and Link must stand at
-   "expect_spawn" (else: wrong save, stop). Nothing is decided from the picture. Then it waits until the log shows
-   3 s without a pipeline build;
-4. after the load settles (pipeline builds quiet for 3 s, `settle_s`), walks 600 frames (walk: Link runs in 30-frame chunks and, when a chunk moves him < 0.3 m, turns him round (two quarter turns: left stick right, then a right-stick click to put the camera behind him) and runs on, back the way he came; `"walk": "route"` = the old fixed route), then stands 600 frames (stand2), with screenshots; `"stand_first": true` adds the old stand1 before the walk;
-   with poll_hz > 0 it reads Link's position at that rate during stand2;
-5. kills its Lichii, restores the config and writes result.json. A Lichii that dies without being told to is
-   reported as "killed externally" and the run is retried once.
+A spec file is a list of runs; runplan.py has every key and what each profile does with it, and README.md
+explains them. This file only reads the command line: a run is engine.py, what it measures is measure.py.
 """
 import argparse
 import json

@@ -1,5 +1,5 @@
 {
- "_doc": "Player 1 on a Switch 2 Pro Controller over USB (after `procon2 enable`), for live.py --pad: SDL joystick buttons and axes of 057e:2069 as SDL 3.4 lists it with Apple's GameController layer off. Sticks: y reads up-positive (invert_y -) and reach about 80 % (range 0.8).",
+ "_doc": "Player 1 on a Switch 2 Pro Controller over USB (after `procon2 enable`), for `harness.py play --pad pro2`: SDL joystick buttons and axes of 057e:2069 as SDL 3.4 lists it with Apple's GameController layer off. Sticks: y reads up-positive (invert_y -) and reach about 80 % (range 0.8).",
  "env": {
   "SDL_JOYSTICK_MFI": "0"
  },

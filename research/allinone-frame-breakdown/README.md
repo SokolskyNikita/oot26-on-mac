@@ -2,7 +2,7 @@
 
 The build is the all-in-one: the first combined Lichii + MoltenVK build of 2026-11-16 (Lichii patches 0001–0005 and
 MoltenVK patches 0001–0005 under [`patches/`](../../patches/)). It runs on an Apple M4 Pro (Mac16,8) under macOS
-27.0.1, standing at the Kokiri Forest spawn point with the verify harness's save, at 1x and in **handheld mode**
+27.0.1, standing at the Kokiri Forest spawn point with the save of an earlier single-run checker (see "How it was measured"), at 1x and in **handheld mode**
 (`use_docked_mode=0`). The game renders the scene at 1440x810 and scales it to 1920x1080. Lichii presents that to a
 2560x1440 window. The goal is 16.7 ms (60 fps).
 
@@ -240,7 +240,7 @@ about 14 ms + presentation, inferred from the table above.
 
 ## Walking (second measurement point)
 
-`aiop-p3`, the same instrumented build through the verify route (two walks of 944 frames each):
+`aiop-p3`, the same instrumented build through the checker's route (two walks of 944 frames each):
 
 | Phase | Frame (median) | GPU busy | GPU idle | Draws/frame | Network upscale |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -256,9 +256,9 @@ configuration only held standing's pipelines.
 
 ## How it was measured
 
-Every run used the run script (copy in [mac-performance/patches/run.sh.txt](../mac-performance/patches/run.sh.txt))
-or its full-route variant. Each configuration has its own shader and pipeline caches. The verify harness's hook
-(an earlier single-run checker) writes the frame clock. The run screenshots were checked for `b1`,
+Every run used the run script (a kept copy: [mac-performance/patches/run.sh.txt](../mac-performance/patches/run.sh.txt))
+or its full-route variant, both around that checker. Each configuration has its own shader and
+pipeline caches. The checker's frame hook writes the frame clock. The run screenshots were checked for `b1`,
 `p1` and `fsr1`: same position, correct picture.
 
 | Run | What | Standing median | Load (1-min) |
@@ -289,7 +289,7 @@ Tools (local, not in this repository, except the profiler itself):
   `sigdiff`, `gapctx`). `categorize.py` groups them into the per-pass table. `gaps.py` classifies GPU idle gaps.
 - `mpt_report.py`: per-phase numbers from Apple's always-on Metal trace (`metalperftrace collect`, then
   `overview --json --json-include-timeline`). It is passive: nothing is attached to Lichii. The window is behind
-  other windows during a verify run, so the trace counts all frames as "skipped" (never on glass). Their On-GPU and
+  other windows during a run, so the trace counts all frames as "skipped" (never on glass). Their On-GPU and
   drawable-wait numbers are still recorded.
 - `cstime.swift` / `cstime`: the offline harness for the network upscale kernel. Its variants are listed above.
   Inputs are made up, so the numbers are instruction cost, not the game's data.

@@ -9,10 +9,12 @@ request from here.
 | `02-moltenvk-mesh-cull-mode-pr2842-b93bdef3.patch` | The pipeline's cull mode applied to mesh draws | MoltenVK PR #2842's head `b93bdef3` |
 | `moltenvk-mesh-cull-mode.patch` | The same fix as first made, a plain diff | the pinned MoltenVK tree |
 | `maxPushDescriptors-16.patch` | `maxPushDescriptors` reported as 16 | MoltenVK `main` `5189f8de` |
-| `04a-lichii-hmma-through-workgroup-memory-nx2-d2ca3297.patch` | Shuffle-free multiply for the game's upscaling network. Assumes 32-lane subgroups; needs a guard for other sizes | Lichii `nx2` `d2ca32974d` |
+| `04a-lichii-hmma-through-workgroup-memory-nx2-d2ca3297.patch` | Shuffle-free multiply for the game's upscaling network, as measured. Assumes 32-lane subgroups | Lichii `nx2` `d2ca32974d` |
+| `04a2-lichii-hmma-through-workgroup-memory-any-subgroup-size-nx2-d2ca3297.patch` | The same multiply for any host subgroup size of 32 or more, falling back to the shuffles when its arrays would not fit in shared memory; replaces `04a` for upstream. Not built or run | Lichii `nx2` `d2ca32974d` |
 | `04b-lichii-uint8-indices-widened-on-cpu-nx2-d2ca3297.patch` | 8-bit indices widened on the CPU | Lichii `nx2` `d2ca32974d` |
 | `04c-lichii-list-indirect-moltenvk-limit-nx2-d2ca3297.patch` | List-indirect draws enabled on MoltenVK | Lichii `nx2` `d2ca32974d` |
 | `05-moltenvk-keep-encoder-across-barriers-main-5189f8de.patch` | The Metal render encoder kept open across barriers, without the profiler and App Nap hooks | MoltenVK `main` `5189f8de` |
 
-The three `04` patches are parts of `patches/lichii/0005-…` with the `P60_*` switches removed; `05` is
+The four `04` patches are parts of `patches/lichii/0005-…` with the `P60_*` switches removed (`04a2` also changes
+how `04a` indexes lanes); `05` is
 `patches/moltenvk/0007-…` and `0008-…` together.

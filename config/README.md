@@ -9,7 +9,7 @@ number in this repository was measured with.
 | --- | --- |
 | `nx2_switches.append.txt` | Appended to Lichii's own `dist/nx2_switches.txt` to make the app's `Contents/MacOS/nx2_switches.txt`. One line: `EDEN_NX2_SHARED_JIT_CACHE=512`. |
 | `settings.txt`, `apply-settings.py` | Not used by the build. The emulator settings below as `KEY=VALUE`, and a script that checks them against `~/.config/lichii/qt-config.ini` (`--check`) or applies them. |
-| `keyboard-controls.txt` | Not used by the build. Player 1's bindings for the keyboard, for playing by hand: the pinned setup binds player 1 to a virtual controller, so the keyboard does not control the game. |
+| `keyboard-controls.txt` | Not used by the build. Player 1's bindings for the keyboard, for playing on the keyboard: the pinned setup leaves player 1's buttons and sticks unbound (the harness and sloperinaGZ scripts press without a binding; `harness.py play` binds a controller for its run). |
 | `launch-env.txt` | `NAME=VALUE` lines written into the app's `Info.plist` (`LSEnvironment`), which apply to launches through Finder, the Dock or `open`. One is set: the App Nap opt-out. The bilinear stand-in for the game's upscaling network is in the file, commented out: it measured no faster (walking 19.0 ms against 19.1 ms on 2026-11-19). The harness starts the binary directly and sets the App Nap opt-out itself. |
 
 Active switches in the assembled app: `EDEN_NX2_SPLIT=2` and `EDEN_NX2_FENCE_BATCH=1` (Lichii's own defaults) and
@@ -56,10 +56,12 @@ About 60 settings and switches were measured one by one; the defaults win almost
 
 ## The shader cache and MoltenVK
 
-Every Lichii app on a machine shares one Metal cache and one Vulkan pipeline file, and the Metal cache is tied to
-the MoltenVK binary. A different `libMoltenVK.dylib`, even one rebuilt from the same source, makes the next boot
-compile every shader again: about 100 s with this build, 455–483 s without MoltenVK #2901. Switching back costs the
-same again. So:
+macOS keeps one Metal cache per app bundle id, so every Lichii app with the same id (the pinned one,
+`io.github.zortos293.lichii`) shares it; a test app made with `tools/harness/harness.py apps make` has its own. Apps
+on the same data root also share one Vulkan pipeline file. The Metal cache is tied to the MoltenVK binary: a
+different `libMoltenVK.dylib`, even one rebuilt from the same source, makes the next boot compile every shader
+again: 70.0–71.7 s with this build (2026-11-27), 455–483 s without MoltenVK #2901. Switching back costs the same
+again. So:
 
 - After `build.sh install`, the first boot is slow once.
 - When comparing two apps where MoltenVK is not what changed, give both the same library file.

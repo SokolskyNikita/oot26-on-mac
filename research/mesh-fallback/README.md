@@ -1,7 +1,5 @@
 # Per-shader mesh fallback by real threadgroup memory
 
-
-
 The remake draws foliage and props with mesh shaders. MoltenVK with the pending mesh-shader work
 (KhronosGroup/MoltenVK#2842) runs most of them natively in Metal, but a few need more than Metal's 32,768 bytes of
 threadgroup memory, and their pipelines fail. This write-up covers a Lichii change that sends only those few to
@@ -87,7 +85,8 @@ so the catch is not needed. It remains a useful safety net for shapes this game 
 
 Run `fb-dump` (below) was made with `MVK_CONFIG_SHADER_DUMP_DIR` set, so MoltenVK wrote the MSL of
 every shader it converted. A local script, `check_prediction.py <eden_log> <dump dir>`, pairs each "is
-MoltenVK shader" line with that hash's `.metal` file and compares the prediction with `tg_audit.py`'s sum:
+MoltenVK shader" line with that hash's `.metal` file and compares the prediction with the sum from
+[`tools/perf/tg_audit.py`](../../tools/perf/tg_audit.py):
 
 - **49 of 49** native mesh shaders: predicted = actual, to the byte (5,604 to 28,700 bytes).
 - The 4 demoted programs have no MSL in that run, because they were never built natively. Run `fb-nativeonly`
@@ -135,19 +134,12 @@ App:
    PR's `com.apple.security.hypervisor` entitlement. `codesign -v` reports "code has no resources" on this bundle,
    exactly as on the untouched build output, and the app runs.
 
+## 4. How the runs were made
 
-
-## 4. Running it
-
-Use the shared harness, which holds the one emulator lock and never kills a Lichii it didn't start:
-
-```bash
-tools/verify/verify.py run <app> LABEL --out <run folder> --lock-wait 1800 [ENV=VALUE ...]
-```
-
-It boots, loads the top save, stands 35 s, walks the `measure.sh` route twice, and takes screenshots at the spawn
-point (`spawn-a`, `spawn-b`) and on the walk. It writes frame times, error counts, load average and config/cache
-state to `meta.json` and `result.json`, and screenshots to `shots/`. `verify.py compare REF CAND` diffs two runs.
+Every run went through an earlier single-run checker under the emulator lock. It booted the app, loaded the top
+save, stood 35 s, walked a fixed route twice, and took screenshots at the spawn point (`spawn-a`, `spawn-b`) and on
+the walk. It wrote frame times, error counts, load average and config/cache state per run, and compared two runs'
+screenshots tile by tile.
 
 ## 5. Results
 
@@ -159,7 +151,7 @@ and the same cache.
 | `fb-dump` | `MVK_CONFIG_SHADER_DUMP_DIR=…/runs/dump1` (default rule) | 49 native, 4 emulated (8 pipelines) | none | glitched | 41.0 (dump on) | 10.1 |
 | `fb-allemu` | `EDEN_NX2_FORCE_MESH_FALLBACK=1` | all emulated | none | **correct** | 51.5 | 17.9 |
 | `fb-nativeonly` | `EDEN_NX2_MESH_NATIVE_ALWAYS=1` | all native; the 4 oversized fail | 8 threadgroup errors (34,076 ×2, 35,100 ×4, 42,012 ×2), 16 failed pipelines | glitched, worse | 45.0 | 15.6 |
-| `stock228-ref` (the verify harness's reference run) | stock build 228 | all emulated | 152 sampler-array errors | correct (reference) | 42.5 | 53.9 |
+| `stock228-ref` (the checker's reference run) | stock build 228 | all emulated | 152 sampler-array errors | correct (reference) | 42.5 | 53.9 |
 
 - In `fb-dump`, the 8 emulated pipelines built and drew on every frame ("Mesh emulation draws: 8000 (0 with no
   groups)").
@@ -175,7 +167,7 @@ The `spawn-b` shot of `fb-dump` against the same shot of the stock reference run
   right places. The upper half of the screen is blown out.
 - The grass and ferns at ground level are missing.
 - On the walk (`walk1-r2.png`) the leaves around the Deku-tree house are white flakes.
-- `verify.py compare` flags 18–54% of tiles changed in every shot.
+- The checker's tile comparison flags 18–54% of tiles changed in every shot.
 
 Which side causes it:
 

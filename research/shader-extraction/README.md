@@ -61,7 +61,7 @@ How this was found: Lichii's cache (`~/.cache/lichii/shader/0400486024dec000/lic
 `src/video_core/shader_cache_v2/`) stores each program's guest instructions. 64 bytes from each cached mesh and
 task program were searched for in the unpacked `Shader/` files; every one was found in a `.110` bfsha or in the SARC.
 
-The glitch-research repository's `scan_romfs.py` then read all 186,808 romfs files (SARC members included) and counted
+A romfs scan then read all 186,808 romfs files (SARC members included) and counted
 NVN control blocks by stage. Mesh and task controls occur only in `Shader/Foliage.*`, `Shader/Model.*` and the
 `ApplicationPackage` SARC, so no map, pack or effect file carries its own mesh shaders. Effects carry about 33,500
 vertex/fragment/compute controls and `Movie/*.dat` 22.
@@ -92,27 +92,13 @@ offsets from the BNSH start.
 
 ## 2. Extraction and inventory
 
-In the glitch-research repository, from its root:
-
-```bash
-extractor/shaders/extract_all.sh
-```
-
-It unpacks the containers (to `$TMPDIR/oot-shader-containers`, or a folder given as the argument), runs
-`bnsh_extract.py` and `sharcb_extract.py`, then `report.py`, in about 15 s. It reads Lichii's cache and does not change
-it. Output in `dump-out/shaders/`:
-
-| Path | Contents |
-| --- | --- |
-| `live/` | the BNSH set 1.1.1 uses (`.110` bfsha, the SARC's bfsha, MergeShader): `codes.json` and `code/<sha>.<stage>.bin` |
-| `agl/` | the `.sharcb` codes (ApplicationPackage and Lib SARCs) |
-| `v100/` | the `.100` bfsha; codes already in `live/` are counted there |
-| `mesh.json` | one row per mesh code: V, P, threads, SPH output lines, vec4 outputs, estimated bytes, Lichii ids, shading model |
-| `cache_match.json` | Lichii unique hash → extracted code(s) |
-| `mesh_report.txt` | the summary and the over-limit list |
-
-The romfs scan is separate (about 40 s): run
-`uv run --with numpy --with zstandard python -I shaders/scan_romfs.py ../game.nup OUT.json` inside `extractor/`.
+The private scripts unpack the shader containers, walk every BNSH and `.sharcb` as laid out above, write each code
+once under the SHA-1 of its bytes, and match Lichii's cache against them by instruction bytes. They read Lichii's
+cache and do not change it. The output is three sets (the BNSH set 1.1.1 uses: the `.110` bfsha, the SARC's bfsha
+and MergeShader; the `.sharcb` codes of the ApplicationPackage and Lib SARCs; the `.100` bfsha) and, per mesh code,
+V, P, threads, SPH output lines, vec4 outputs, estimated bytes, Lichii ids and shading model. The per-code mesh table
+for the live set is [mesh-shader-sizes.csv](../mesh-threadgroup-memory/mesh-shader-sizes.csv). The romfs scan is a
+separate pass over every file.
 
 Distinct codes, deduplicated by SHA-1 of the code bytes:
 
@@ -131,7 +117,7 @@ none of the 1,325 programs in Lichii's cache matches anything that exists only i
 
 ## 3. Check against Lichii
 
-Lichii's cache was matched against the extraction by instruction bytes (`report.py`):
+Lichii's cache was matched against the extraction by instruction bytes:
 
 | Stage | Cached programs found / not found |
 | --- | --- |
@@ -146,8 +132,8 @@ shaders (`.vsetb`), whose container was not decoded; that is not checked.
 
 **Shader ids.** Lichii's id for a program (`unique_hash`) is CityHash64 of its *lowered* code XOR `0x4f554e4345000002`
 (`NativeShaderHash`, `src/video_core/native_lowering.cpp`). The lowering is Lichii's own C++, so the id can't be
-computed offline for a shader Lichii has not run. For the 56 cached mesh codes the ids come from the cache and are in
-`mesh.json`.
+computed offline for a shader Lichii has not run. For the 56 cached mesh codes the ids come from the cache; those of
+the 53 in the live set are in [mesh-shader-sizes.csv](../mesh-threadgroup-memory/mesh-shader-sizes.csv).
 
 **The three known ids are not Lichii's.** `f745a892263a512e`, `efdc2d865aa74afe` and `aad4571246c8d55c` occur nowhere in
 Lichii's cache files or logs, in either byte order or as text. MoltenVK names its `MVK_CONFIG_SHADER_DUMP_DIR` files

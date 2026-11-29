@@ -10,7 +10,7 @@ make   copies build/app/lichii.app to build/test-apps/NAME/lichii.app, puts the 
        library in (each optional), sets the bundle id to io.github.zortos293.lichii.NAME and signs a binary it was
        given with the pinned binary's entitlements. macOS keeps one Metal shader cache per bundle id, so the test
        app has its own and cannot evict the pinned app's shaders. It starts empty, so the app's first boot is cold
-       (about 100 s for the pinned pipeline file); copying the pinned app's cache in does not help, Metal compiles
+       (about 70 s for the pinned pipeline file); copying the pinned app's cache in does not help, Metal compiles
        everything again (measured: 2,719 compiles with the copy, 2,724 without). --home also makes the private
        data root build/test-apps/NAME/home (harness.py home make --with-shader-cache). Name both in a spec: "app"
        and "home".

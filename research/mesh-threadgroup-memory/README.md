@@ -120,8 +120,8 @@ unedited shaders build. The fragment shaders that go with these 4 read every loc
 
 ### 1.4 The whole game (inferred from a byte model)
 
-[shader-extraction](../shader-extraction/README.md) extracted every mesh program from the game files (its mesh
-table is kept in the separate glitch-research repository). It found this rule, which reproduces all 53 dumped sizes:
+[shader-extraction](../shader-extraction/README.md) extracted every mesh program from the game files (the modelled
+sizes are in [mesh-shader-sizes.csv](mesh-shader-sizes.csv)). It found this rule, which reproduces all 53 dumped sizes:
 
     threadgroup = 128·ceil(V/32)·lines + 16·V·vec4_outputs + 28·P + 28,   mesh object = 16·V·vec4_outputs
 
@@ -231,7 +231,7 @@ behind a profile flag (for example "small mesh threadgroup memory") so RADV and 
 
 **Size.** About 150–250 lines in Lichii's SPIR-V backend, and `NativeMeshThreadgroupMemorySize` in
 `mesh_fallback_limits.h` must learn the new layout. 2–4 days to a build, plus 1–2 days checking pictures with the
-verify harness. No upstream dependency for a local build. For everyone, Lichii must accept it, and MoltenVK must stop
+harness. No upstream dependency for a local build. For everyone, Lichii must accept it, and MoltenVK must stop
 reporting 12,284 or Lichii#1970 must stop trusting it (see 6).
 
 **Margin.** The worst game shader is 3,060 bytes under the 61,440 total, and a `v100` shader is over. A covers this
@@ -345,7 +345,8 @@ memory budget works for A, A1, B and C. The `direct` edit also shows that the ru
 size (216 dynamic stores). Next steps, in order:
 - a GPU differential test of `direct` vs `thread` on synthetic buffers (they share the guest code, so a mismatch would
   be a transformation bug);
-- then the real change in the emulator, checked with the verify harness on the foliage scenes.
+- then the real change in the emulator, checked with the harness (`tools/harness/harness.py run`) on the foliage
+  scenes.
 
 ## 5. Ruled out, and why
 
@@ -392,7 +393,7 @@ needs the same checking time.
 
 ## 8. Files (`tg-approaches/`, local, not tracked)
 
-- `tg_audit2.py`: an extended copy of an earlier audit script, `tg_audit.py`. It gives per-variable threadgroup bytes,
+- `tg_audit2.py`: an extended copy of [`tools/perf/tg_audit.py`](../../tools/perf/tg_audit.py). It gives per-variable threadgroup bytes,
   the Metal mesh-object size, V, P, topology and local size. `audit.json` is its output on the dump.
 - `mtlcheck.swift` / `mtlcheck`: builds a mesh pipeline from `MESH.metal[:FRAG.metal]` and prints Metal's verdict.
 - `synth/`: the synthetic probes behind section 1.3.
@@ -401,7 +402,6 @@ needs the same checking time.
 - `dump_run.sh`, `dump-111335/`, `dump-run.*`: the one emulator boot and its MSL/SPIR-V dump (1,101 shaders).
 - `spirv-cross/`: SPIRV-Cross at `e99dc7a3` with the CLI built (`build/spirv-cross`), ready for an approach-B
   prototype.
-
 
 Also in this folder: `mesh-shader-sizes.csv`, the modelled sizes of all 440 mesh programs in the `.110` archives.
 It has max vertices and primitives, threadgroup and mesh-output bytes, flags for each Metal limit and for the

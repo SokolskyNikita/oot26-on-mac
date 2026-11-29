@@ -69,7 +69,7 @@ def failure_dump(rd, res):
         res["fail_server"] = str(e)
 
 
-# The game's UI manager (sloperinaGZ's slot, refs/kabosune/sloperina-findings.md): a list of open UI screens. Which
+# The game's UI manager (sloperinaGZ's slot; Kabosune's docs/sloperina-findings.md, https://github.com/Kabosune/oot-remake-modding): a list of open UI screens. Which
 # slots are set tells the screens apart (mapped live 2026-11-17; ui_signature() prints them):
 #   title: 31 34 40 47 53 54 59 61   Load list: + 35 36   a save's Load dialog: + 38
 #   loading: 55 (35/36/38 gone)      in game: the HUD screens (slot 0 among them) and no 55

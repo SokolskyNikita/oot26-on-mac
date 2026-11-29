@@ -9,9 +9,9 @@ Gerudo Valley with clean pictures, and made the pinned build the same day: the p
 
 **Names on this page.** It is the record of the comparison, so "pinned build" means the build pinned before the
 move (`8c0558a3d3` + 8 patches, kept as fork branch `oot26-on-mac`), `gold-next` is the branch that is now `gold`
-in `build/src/lichii`, `patches/lichii-next/` is now `patches/lichii/`, and `build/next/` (the port's clone, app
-and private data root) and the `lichii-next-*` harness specs were removed after the move. Each run's `result.json`
-holds the spec it ran.
+in `build/src/lichii`, `patches/lichii-next/` is now `patches/lichii/`. `build/next/` (the port's clone, app and
+private data root) and the `lichii-next-*` harness specs are not kept; each run's `result.json` holds the spec it
+ran.
 
 | | |
 | --- | --- |
@@ -20,7 +20,6 @@ holds the spec it ran.
 | Branch | `gold-next` in `build/next/lichii` (git-ignored clone), 7 commits, head `a1ee50a6ef9deade0080808e348b5012801ed707`, tree `e55524033edfdaa8b2a2fcdd0210830b0ff93e8e` |
 | Patches | `patches/lichii-next/0001`–`0007`, made with `git format-patch --binary --zero-commit -N d2ca32974d..gold-next`. Applied to the base the way `build.sh` applies a series (author as committer, `--committer-date-is-author-date`) they give the same commit and tree ids (checked). |
 | MoltenVK | Not touched. The port keeps the pinned library. |
-
 
 ## Measured against the pinned build (2026-11-19)
 
@@ -145,7 +144,7 @@ keeping both would be redundant: every bump of the per-core one is also a bump o
   caveat.
 - `.gitignore` keeps the two Python bytecode lines the pinned squash removed.
 - The built app bundles Lichii's own `libMoltenVK.dylib` (sha1 `0452365a…`), as the pinned build's raw output does;
-  the pinned library replaces it at assembly (below).
+  the pinned library replaces it when the app is assembled (`build.sh`'s `step_app`).
 
 Semantic interaction of the cleanly merged patches with the 202 upstream commits was checked by reading the hunks in
 their new context and by the compiler, not by running. The areas where upstream moved most under the series:
@@ -230,23 +229,8 @@ must be checked for absolute paths into `~/.local/share/lichii`.
 The Metal cache is not under either: it is per bundle id, so full isolation also needs a bundle id of its own, as
 `wip/shader-prebuild` did.
 
-A private setup that starts warm and leaves the installed build alone (not run here):
-
-```bash
-P=$(git rev-parse --show-toplevel)/build/next/data     # private root
-mkdir -p "$P/share/lichii" "$P/cache/lichii/shader" "$P/config/lichii"
-cp -Rc ~/.local/share/lichii/keys ~/.local/share/lichii/nand ~/.local/share/lichii/load "$P/share/lichii/"
-cp -c  ~/.config/lichii/qt-config.ini "$P/config/lichii/"
-cp -Rc ~/.cache/lichii/shader/0400486024dec000 "$P/cache/lichii/shader/"            # 570 MB, a copy: the original is not touched
-# then launch with XDG_DATA_HOME=$P/share XDG_CACHE_HOME=$P/cache XDG_CONFIG_HOME=$P/config
-```
-
-Copy the shader folder while no Lichii is running (the installed build's files were last written 2026-11-19 04:40).
-The copies are APFS clones (`-c`) and take no space until changed. With the pinned MoltenVK library in the test app,
-the copied `vulkan_pipelines.fork-v54.bin` is accepted (same `pipelineCacheUUID`), so the first boot costs the
-re-lowering pass plus whatever SPIR-V changed, in the private copy only. With its own bundle id the test app also
-starts from an empty Metal cache (about 100 s for the pinned build with the pipeline file kept); with the installed
-build's bundle id it shares, and adds to, the installed build's Metal cache.
+`tools/harness/harness.py apps make NAME --home` makes such a test app (its own bundle id) and a private data root
+with a copy of the shader cache.
 
 ## Build
 
@@ -279,36 +263,3 @@ settings, so a plain `git fetch` in it or in a copy fails with "pack has 1 unres
   pinned ones, which those tests covered; the Lichii-side glue differs by the one change described above.
 - Lichii's own test target (`tests`, which has `mesh_fallback.cpp` and `mesh_vertex_input.cpp`) was not built.
 - Nothing was run in the emulator.
-
-## Assembling a test app (not run here)
-
-The same steps as `build.sh`'s `step_app`, with the pinned MoltenVK library taken from the assembled pinned app
-(sha1 `bd4459df630850d8165e99b0192d15eeb216ac75`, pipeline cache id `04ac9bef`), into a folder of its own:
-
-```bash
-R=$(git rev-parse --show-toplevel)
-N=$R/build/next
-P=$N/data
-app=$N/app/lichii.app
-mkdir -p "$N/app"
-ditto "$N/lichii/build/release/bin/lichii.app" "$app"
-cp -p "$R/build/app/lichii.app/Contents/Frameworks/libMoltenVK.dylib" "$app/Contents/Frameworks/libMoltenVK.dylib"
-{ cat "$N/lichii/dist/nx2_switches.txt"; printf '\n'; cat "$R/config/nx2_switches.append.txt"; } > "$app/Contents/MacOS/nx2_switches.txt"
-# its own Metal cache (leave this line out to share the installed build's Metal cache)
-/usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier io.github.zortos293.lichii.next' "$app/Contents/Info.plist"
-# launch environment for Finder / open: the pinned app's line plus the private data directory
-/usr/libexec/PlistBuddy -c 'Add :LSEnvironment dict' "$app/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c 'Add :LSEnvironment:MVK_P60_NO_APPNAP string 1' "$app/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c "Add :LSEnvironment:XDG_DATA_HOME string $P/share" "$app/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c "Add :LSEnvironment:XDG_CACHE_HOME string $P/cache" "$app/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c "Add :LSEnvironment:XDG_CONFIG_HOME string $P/config" "$app/Contents/Info.plist"
-codesign --force --sign - --preserve-metadata=entitlements "$app"
-shasum "$app/Contents/MacOS/lichii" "$app/Contents/Frameworks/libMoltenVK.dylib"
-```
-
-`LSEnvironment` applies only to launches through Finder, the Dock or `open`. A harness that starts the binary
-directly must export the three `XDG_*` variables itself (or start it with a working directory that holds a `user`
-folder); without them it uses, and rewrites, the installed build's folders.
-
-Before the first run, check in the private `qt-config.ini` that no path setting points into
-`~/.local/share/lichii`.

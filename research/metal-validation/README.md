@@ -66,22 +66,15 @@ object stages are covered for memory bounds and textures, but not for unwritten 
 indices. The NaN check did fire in the emulator (section 3), so it works on real vertex shaders; why it stayed quiet
 in the probe was not followed up.
 
-## 2. How to repeat the runs
+## 2. How the runs were made
 
-Every run went through the emulator lock with a wrapper, `run_to_spawn.sh`. It calls `verify.py run`
-(an earlier single-run checker) on a copy of the app (`fix-app` or `fix2-app`, SHA-1-identical to the
-originals), writes to `runs/LABEL/`, and sends SIGTERM to its own verify process once the second spawn shot is taken
-(verify kills its Lichii with SIGKILL and frees the lock).
-
-```bash
-./run_to_spawn.sh fix-debuglayer MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_ERROR_MODE=nslog MTL_DEBUG_LAYER_WARNING_MODE=nslog
-```
-
-```bash
-./run_to_spawn.sh fix-shaderval MTL_SHADER_VALIDATION=1 MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1 MTL_SHADER_VALIDATION_RESOURCE_USAGE=0
-```
-
-Add `EDEN_NX2_FORCE_MESH_FALLBACK=1` for the control, and `APP=<fix2-app>` for the NaN-prologue build.
+Every run went through the emulator lock with a local wrapper, `run_to_spawn.sh`, around an earlier single-run
+checker. It ran a copy of the app (`fix-app` or `fix2-app`, SHA-1-identical to the originals), wrote to
+`runs/LABEL/`, and stopped the run once the second spawn shot was taken (the checker killed its Lichii with SIGKILL
+and freed the lock). The debug-layer runs set `MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_ERROR_MODE=nslog
+MTL_DEBUG_LAYER_WARNING_MODE=nslog`; the shader-validation runs set `MTL_SHADER_VALIDATION=1
+MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1 MTL_SHADER_VALIDATION_RESOURCE_USAGE=0`. The controls added
+`EDEN_NX2_FORCE_MESH_FALLBACK=1`, and the NaN-prologue runs used `fix2-app`.
 The messages were grouped with `dl_parse.py runs/X/stderr.log` (debug layer) and
 `sv_parse.py runs/X/stderr.log <fix-dump>` (shader validation).
 
@@ -189,7 +182,7 @@ are not expected to trigger it, and did not. The conclusion on that build withou
 
 ## 7. Runs
 
-- Six emulator boots, all through `verify.py` under the emulator lock, each stopped after the spawn shots, except
-  `fix-shaderval-crash1`, where Lichii crashed and verify exited on its own.
+- Six emulator boots, all through the checker under the emulator lock, each stopped after the spawn shots, except
+  `fix-shaderval-crash1`, where Lichii crashed and the checker exited on its own.
 - The emulator config was unchanged (SHA-1 checked before and after every run). The shared shader cache changed, as
   on every run, and other runs used it in between. No app was modified; the runs used copies.

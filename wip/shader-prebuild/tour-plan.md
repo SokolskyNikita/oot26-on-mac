@@ -29,13 +29,13 @@ of wall-clock time. One full tour takes **6–9 hours** of emulator time and res
 
 ## TODO
 
-The offline steps (1–6) need no emulator. The emulator steps (7–12) launch Lichii and move the shader
-folder aside the way the first-visit runs did.
+The offline steps (1–6) need no emulator. The emulator steps (7–12) run a held game through the harness and move
+the shader folder aside the way the first-visit runs did.
 
 1. **Extract all 80 warp maps with `ootx`** (2 h, offline). Get the StartPos and DestinationAnchor actors, the
-   `DungeonRoomArea` boxes, map extents and placements from `extractor/` (`ootx map GAME.nup <banc> …`). Forest Temple
-   takes 1.2 s (verified: `extractor/README.md`), so all 80 should take minutes, not hours. 12 maps are already in
-   `dump-out/`.
+   `DungeonRoomArea` boxes, map extents and placements with the game-file extractor (`ootx map GAME.nup <banc> …`,
+   outside this repository; its outputs are game data and stay local). Forest Temple takes 1.2 s (verified: the
+   extractor's README), so all 80 should take minutes, not hours. 12 maps are already extracted.
 2. **Route planner** (5 h, offline). The per-map route depends on the map type:
    - **Overworld:** fly lanes about 40 units apart at 10–20 units above the ground.
    - **Dungeons:** visit the centre of every `DungeonRoomArea` on every floor.
@@ -43,20 +43,24 @@ folder aside the way the first-visit runs did.
    - **Every route:** a 360° camera turn at each waypoint, and a low pass past each placed `Enemy_*`, `Npc_*`,
      `Obj_*` and `EftLoc_*`.
 
-   Routes avoid sloperinaGZ's exit shapes (`data_exits`, 151 entries, and `data_exitshapes` in
-   `refs/sloperina/src/ootgz/data.c`). Output: one JSON per map, holding the warp menu path, the spawn position,
+   Routes avoid sloperinaGZ's exit shapes (`data_exits`, 151 entries, and `data_exitshapes` in its
+   `src/ootgz/data.c`). Output: one JSON per map, holding the warp menu path, the spawn position,
    segments as stick vectors and frame counts, and checkpoints.
-3. **Tour driver `tour.py`** (8 h, offline). It reuses `pad/dsu_server.py`, `pad.py`'s UDP protocol and the verify
-   hook's frame counter and screenshots (`127.0.0.1:26799`, `count` and `shot`). Per map:
-   1. Open the menu (R + right stick down) and navigate by index to *warps › places › category › map › spawn*,
-      then press L.
+3. **Tour driver `tour.py`** (8 h, offline). It runs against a held game (`tools/harness/harness.py hold`, or
+   `each` for one boot per batch of maps) and uses the harness's clients: `harness.py menu goto` (or `menu.py`) for
+   the practice tool's menu, `harness.py do` scripts or the debug server's `input_sequence` for buttons and sticks,
+   `session.attach()` and the debug server's `read_memory` for game state, and the frame hook
+   (`frameclock.py`, `count`) for the frame count; pictures come from the debug server's `screenshot` or
+   `harness.py shot`. Per map:
+   1. Open the menu and go to *warps › places › category › map › spawn* with `menu goto`, then press L.
    2. Confirm the warp from the `eden_log.txt` lines `warp: requested … to MAP / SPAWN` and
       `warp: the game reserved MAP`.
    3. Wait until loaded (step 4).
    4. Press L3 to levitate, fly the segments by frame count and turn the camera with the right stick.
    5. After each segment, check the position (step 5).
    6. When the map is done, wait 30 s, copy `lichii-cache.v2.bin`, and write `tour-state.json`.
-   7. On a timeout or crash, kill Lichii, restart, load the save and continue from the next map.
+   7. On a timeout or crash, `harness.py release` (or a new boot after a crash), load the save and continue from
+      the next map.
 4. **Wait conditions** (in step 3). Map loaded means all of these:
    - the hook's frame count is advancing;
    - 10 s with no `Graphics pipeline built` or `Compute dispatch waited` lines and no puller `waits on semaphore`
@@ -66,13 +70,12 @@ folder aside the way the first-visit runs did.
      `Link's position not found` notice means retry.
 
    No frame advance anywhere (step 7). The hang timeout is 5 minutes with no new frame, not 10 s.
-5. **Position check** (3 h, offline). `memwatch` cannot follow guest pointers (verified:
-   `memwatch.py` docstring). It finds Link's actor by value from a known position, so `tour.py` calls
-   `locate X Y Z` with the spawn coordinates from step 1, using a looser tolerance. After that, `show` reads the
-   position every segment. Fallback: read the watches panel's digits from hook screenshots, which `verify.py`
-   already does for one template. If Link is more than 15 units off the route, re-centre from the waypoint or
+5. **Position check** (3 h, offline). The held game's session gives Link's physics actor, and `session.attach()`
+   `.pos()` reads his position from memory (`+0x31C`). After a warp, find the actor again with
+   `tools/harness/link.py` `find_link()` (through the player vtable; assumed to work after any load, checked only
+   after a save load). Read the position after every segment. If Link is more than 15 units off the route, re-centre from the waypoint or
    re-warp to the spawn.
-6. **Builder change and offline evaluation** (4 h, offline). See "The rebuild" below. Rerun `eval/filecheck.py`
+6. **Builder change and offline evaluation** (4 h, offline). See "The rebuild" below. Rerun `scripts/prebuild/filecheck.py`
    with a held-out cache.
 7. **Smoke test** (1 h of emulator time). Set `frame_advance=0` (it is 0 today), `levitate=1`,
    `levitate_through_walls=1`, `levitate_move_speed=30` and `arrival_cutscenes=0` in
@@ -156,17 +159,17 @@ Metal's 1 GiB per-file limit (its cache files stop growing at about 1.2 GB on di
 
 ### Controls available today
 
-- **Warp** (verified: `refs/sloperina/src/ootgz/warp.c`, `menus.c`, `README.md`). Menu only: R + right stick down
+- **Warp** (verified: sloperinaGZ's `src/ootgz/warp.c`, `menus.c`, `README.md`). Menu only: R + right stick down
   opens it, the D-pad moves, L selects, R + D-left goes back. The warp asks for the game's own
   `Dm_SY_BancChangeGo` event, and if that is refused, an armed fallback waits for Link to take an exit. Each warp
   writes `OutputDebugString` lines to `eden_log.txt` (verified in `research/logs/log-run3-hang-on-warp.txt`, 348.95–351.17 s): `warp
   to …`, `requested … to MAP / SPAWN`, `the game reserved MAP`. No other trigger exists. Writing GameData with
   `lichiimem wr` would mean finding the field addresses by scanning first (assumed workable, not needed).
-- **Maps** (verified: `refs/sloperina/data/warps.json` and `src/ootgz/data.c`). 80 maps and 336 spawns: 16 child
+- **Maps** (verified: sloperinaGZ's `data/warps.json` and `src/ootgz/data.c`). 80 maps and 336 spawns: 16 child
   overworld, 21 adult overworld, 13 dungeons, 27 boss or mini-boss stages and 3 others (`EnemyMuseum`,
   `SageRoom`, `Demo_ShootingLocation_Tapestry_ED`). Interiors are inside their map's geometry (verified:
-  `Shop_Inside_C` comes from `Market_Child`; `extractor/README.md` and the `dump-out/renders/cand_market_*` files).
-  Warping to an `_Adult` or `_Child` map sets Link's age (verified: `docs/SCENE_CHANGES_AGE.md`, "the new map sets his
+  `Shop_Inside_C` comes from `Market_Child`; the extractor's README and its market renders).
+  Warping to an `_Adult` or `_Child` map sets Link's age (verified: sloperinaGZ's `docs/SCENE_CHANGES_AGE.md`, "the new map sets his
   age"); dungeons and boss stages keep the current age.
 - **Noclip** (verified: `levitate.c`, `MANUAL.md`, `settings.ini`). L3 starts and stops levitate, X rises, B
   descends, and the left stick moves relative to the camera at 2–30 units/s. With "through walls" on, levitate asks
@@ -177,13 +180,14 @@ Metal's 1 GiB per-file limit (its cache files stop growing at about 1.2 GB on di
     after every load.
   - Flying into an exit's shape drops Link ("levitate off: loading zone"; verified: `levitate.c` around line 1030),
     so routes must avoid the exits.
-- **Camera:** the right stick only, through `pad.py rs:x,y` (verified: `pad.py` docstring). The camera's memory
-  (`0x84eb8068`) sits behind guest pointers, which memwatch cannot follow (verified: `memwatch.py`).
-- **Position:** `memwatch.py locate X Y Z` and then `show` (verified by reading). It needs a known starting position
-  after every load; spawn positions can come from step 1 (assumed accurate to within the tolerance).
-- **Frame clock and screenshots:** the verify hook (verified: `verify/README.md`). The `count` UDP command, plus
-  window captures that work while the window is behind others.
-- **Map sizes** (verified: 5–95% extents of the placements in `dump-out/*/placements.json`). Roughly 75–310 by
+- **Camera:** the right stick, through `input_sequence` (`right_stick`) or a remote-control script (`rs`). The
+  camera's memory (`0x84eb8068`) sits behind guest pointers; reading it means following them with `read_memory`
+  (not tried).
+- **Position:** Link's actor from the session or `find_link()`, then `read_memory` at `+0x31C` (verified by
+  reading `tools/harness/session.py` and `link.py`).
+- **Frame clock and screenshots:** the frame hook's `count` (`tools/harness/frameclock.py`); pictures through the
+  debug server's `screenshot`.
+- **Map sizes** (verified: 5–95% extents of the extracted placements). Roughly 75–310 by
   60–160 units, with up to about 180 units of height in dungeons. At the 30 units/s maximum, an overworld lane sweep
   is about 25–60 s of game time. Hyrule Field has not been extracted and is assumed to be several times larger.
 
@@ -208,8 +212,8 @@ Metal's 1 GiB per-file limit (its cache files stop growing at about 1.2 GB on di
   it a hang. Treat puller semaphore warnings as "loading", not as failure. Recover by restarting and resuming from
   `tour-state.json`. If it ever recurs with frame advance off, take the frame count and a screenshot before killing,
   and press L + L3 (the frame-advance release) first.
-- **Not blocked.** Even a real hang costs one restart: a boot is about 3–5 min (assumed from verify's 5–8 min per
-  run, which includes a 3,000-frame route).
+- **Not blocked.** Even a real hang costs one restart: a boot is about 3–5 min (assumed from the 5–8 min of an
+  earlier single-run checker, which included a 3,000-frame route).
 
 ### What a tour records and what it misses
 
@@ -227,7 +231,7 @@ Metal's 1 GiB per-file limit (its cache files stop growing at about 1.2 GB on di
   - The shadow pass (`agl_technique_shdw`, 9 of 957 pairs seen) draws casters out of view.
   - LOD and distance fades need a close pass as well as a far view.
   - Dungeons draw by room (`DungeonRoomArea`), so every room must be entered.
-  - Actors appear only when Link is near (state 6 or 3 "waiting to appear"; verified in `sloperina-findings.md`).
+  - Actors appear only when Link is near (state 6 or 3 "waiting to appear"; verified in Kabosune's notes on sloperinaGZ).
 - **Camera path per map:** at each waypoint, a full horizontal turn and one look up and down. Lanes close enough
   that every placed actor is passed within its appear radius (assumed about 20–30 units).
 - **Gaps, with pair counts from the Effect files** (verified, per file-name prefix):
@@ -253,8 +257,8 @@ Metal's 1 GiB per-file limit (its cache files stop growing at about 1.2 GB on di
   894 and 73 (the figures in `precompiled-file.md`); the conclusions do not change.
 - 8 files hold 18,806 of the unseen pairs in exercised files. The 1,095 `Effect/*` files hold 13,987 pairs.
 - `static.nx2prep`: 311,091 records, of which 300,824 vertex/pixel, 6,209 other graphics and 4,058 compute.
-- Scripts used: `perfile.py`, `prep.py`, `analyze.py`, `fine.py` and `est.py` in this session's scratchpad. They only
-  read `eval/out-all/` with `lichii_cache.py`.
+- Scripts used: `scripts/tour/` (`tour_perfile.py`, `tour_prep.py`, `tour_analyze.py`, `tour_fine.py`,
+  `tour_est.py`). They only read the builder's inputs with `lichii_cache.py`.
 
 ### Time per map (assumed, to be measured in step 7)
 
@@ -276,23 +280,23 @@ Metal's 1 GiB per-file limit (its cache files stop growing at about 1.2 GB on di
 3. **Flight control is open-loop.** Levitate speed, camera turn rate and collision side effects are untested here,
    and wall handling is still an open problem in `FINDINGS.md` §8. Drift, getting stuck, or an exit taken by mistake
    all cost a re-warp. Mitigation: position checks per segment (step 5) and exit-shape avoidance.
-4. **Finding Link after each load.** `memwatch` needs a starting position, and levitate's own record search can
-   fail ("Link's position not found"). Mitigation: the screenshot fallback, re-warping to the spawn.
+4. **Finding Link after each load.** `find_link()` has been used only after a save load, and levitate's own record
+   search can fail ("Link's position not found"). Mitigation: re-warping to the spawn.
 5. **Crashes and the cache under kill -9.** Records queued on the serialization thread can be lost when Lichii is
    killed (assumed). Mitigation: a 30 s quiet wait and a snapshot before every kill. The append log survives
    truncation.
 6. **Metal cache cap during the tour.** With the default cap, a fully prepared 311k file is mostly evicted (verified:
    README), so the tour runs near cold and slowly. That only costs time.
-7. **Machine load.** Other builds running at the same time slow the emulator (verified: verify README, load average up
-   to 54). The tour holds the verify lock and should run when nothing else is compiling.
+7. **Machine load.** Other builds running at the same time slow the emulator (load averages up to 54 were seen).
+   The tour holds the harness lock and should run when nothing else is compiling.
 
 ## What I could not check
 
 - Anything at run time: load times, fps while flying, levitate speed, camera turn rate, whether `eden_log.txt` can be
   tailed live, and whether a warp to every one of the 336 spawns works. `warp.c` notes crashes to warp-song pads that
   were fixed but "not yet confirmed in game".
-- Whether the installed sloperinaGZ build matches `refs/sloperina` at `bf46f43` ("Release 0.0.7"). The
-  `FINDINGS.md` there describes 0.0.8 and 0.0.9 fork test builds, while `settings.ini` and the log only show that a
+- Whether the installed sloperinaGZ build matches sloperinaGZ at `bf46f43` ("Release 0.0.7"). Its
+  `docs/FINDINGS.md` describes 0.0.8 and 0.0.9 fork test builds, while `settings.ini` and the log only show that a
   1.1.1-compatible build runs.
 - The warp-hang cause: inferred from the manual and the log, not reproduced.
 - That the game culls by camera, and the actor appear radius.

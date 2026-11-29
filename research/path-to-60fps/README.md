@@ -15,7 +15,7 @@ keep-encoder, all on by default; the bilinear stand-in is in the build and off u
 [mac-performance](../mac-performance/README.md).
 
 Measured on an Apple M4 Pro (Mac16,8) under macOS 27.0.1, on 2026-11-16, at the Kokiri Forest spawn, 1x, handheld,
-with the verify harness (an earlier single-run checker). "All-in-one" is the first combined build
+with an earlier single-run checker. "All-in-one" is the first combined build
 (Lichii patches 0001–0005, MoltenVK patches 0001–0005 under [`patches/`](../../patches/)). Run labels such as
 `p60-a1` or `f-bil-0` name local run folders, which are not tracked. Each number is marked **measured** (with its
 run label) or **inferred**. The code is `patches/lichii/0005-…` and `patches/moltenvk/0007-…` (see "The patches");
@@ -25,7 +25,7 @@ these patches add.
 
 ## Waterfall
 
-Standing-phase median frame time, 1,050 frames per run, from the verify hook's frame clock. "Alone" rows change one
+Standing-phase median frame time, 1,050 frames per run, from the checker's frame hook. "Alone" rows change one
 thing against the all-in-one. Savings do not add up: once the GPU is no longer the limit, GPU savings stop turning
 into frame time.
 
@@ -68,10 +68,10 @@ the route).
 | List-indirect on MoltenVK | `P60_LIST_INDIRECT=1` | Lichii's Ocarina feature was off because MoltenVK reports 2^30 for `maxComputeWorkGroupCount` and Lichii asks for 2^31−1. 10.9 GPU-written dispatch sizes per frame are then taken without waiting | 1.2 ms; GPU idle 3.9 → 1.5 ms | on by default in the pinned build (`=0` turns it off); a one-line fix on either side |
 | Shuffle-free HMMA | `P60_HMMA_MEM=1` | Software tensor multiply exchanges its fragments through workgroup memory with subgroup barriers instead of 48 `simd_shuffle`s per multiply | 5.7 ms; the pass 7.8 → about 2.3 ms | on by default in the pinned build (`=0` turns it off) |
 | Run a frame ahead | `P60_RUN_AHEAD=1` | Skips the extra wait for the current frame's fence at present | 0.2 ms (noise) | no gain; off |
-| App Nap opt-out | `MVK_P60_NO_APPNAP=1` | Measurement only, see "Measurement hazards" | | needed for clean runs with a hidden window; off unless set |
+| App Nap opt-out | `MVK_P60_NO_APPNAP=1` | Measurement only, see "Measurement hazards" | | needed for clean runs with a hidden window; off unless set, and set by the pinned app's launch environment |
 | Sync trace | `P60_SYNC_TRACE=<file>` | Diagnostics only | | off unless set |
 
-Files: `patches/lichii/0005-path-60-frame-time-fixes-and-their-switches.patch` (15 files),
+Files: `patches/lichii/0005-path-60-frame-time-fixes-and-their-switches.patch` (16 files),
 `patches/moltenvk/0007-path-60-keep-the-render-encoder-across-barriers-and-.patch`, and
 `patches/moltenvk/0008-path-60-keep-encoder-on-by-default-MVK_P60_NO_KEEP_E.patch`.
 
@@ -145,7 +145,7 @@ trace):
    - Pacing: menus and the title run at a 16.67 ms median, so nothing caps the game at 30. The limit is
      `nx2_frame_rate_limit=60`. The Dynamic FPS and FPS Unlock add-ons are disabled in this configuration; the game
      steps 1/60 s per frame and runs in slow motion below 60.
-   - Release 228 against current `nx2`: not bisected. Tag `build-228` and `nx2` `8c0558a3d` are 142 commits apart on
+   - Release 228 against `nx2` of 2026-11-16: not bisected. Tag `build-228` and `nx2` `8c0558a3d` are 142 commits apart on
      the `nx2` side (about 7 builds and 14 runs).
    - KosmicKrisp: not run (no Vulkan SDK or Mesa was installed). The survey in
      [moltenvk-offramp](../moltenvk-offramp/README.md) found it lacks `VK_EXT_mesh_shader`.
@@ -153,7 +153,7 @@ trace):
 
 ## Measurement hazards
 
-While Lichii's window is hidden during a verify run, macOS can move the process to the efficiency cores. Frame time
+While Lichii's window is hidden during a run, macOS can move the process to the efficiency cores. Frame time
 then jumps to 50–60 ms from some frame on, with identical GPU work per frame. Apple's trace shows it: the
 performance-core share of CPU user time is 93–97% in normal runs and 51–66% in slow ones (run `mpt-1`). It hit 5 of
 9 runs between 16:27 and 16:47 and looked like regressions of three different switches. All runs from `r6-*` on use

@@ -17,8 +17,13 @@
 
 Nothing is installed in `/Applications/lichii.app`. What was posted upstream is in [upstream.md](upstream.md).
 
-Everything was measured on 2026-11-17. Each number is **measured** (with its run label under
-`wip/shader-prebuild/local/emulator-prebuild/runs/`), **inferred**, or **reported** by a named public source.
+Everything was measured on 2026-11-17. Each number is **measured** (with its run label), **inferred**, or
+**reported** by a named public source.
+
+The built artefacts and the run data were local and are not on disk: the prebuild app, the builder's inputs and
+outputs (the training caches, the full and trimmed files including both `-v2` files), the run folders and the
+user-state backup. Resuming needs the Lichii worktree rebuilt (below) and the training caches recorded and the files
+built again. What is tracked here is the patch, the scripts, two raw outputs in `data/` and the write-ups.
 
 | File | What it covers |
 | --- | --- |
@@ -28,8 +33,7 @@ Everything was measured on 2026-11-17. Each number is **measured** (with its run
 | [precompiled-file.md](precompiled-file.md) | the builder, what was wrong in the file and fixed, what is still wrong, coverage, ways to shrink it |
 | [tour-plan.md](tour-plan.md), [material-decoder.md](material-decoder.md), [extended-dynamic-state.md](extended-dynamic-state.md) | the three plans for a smaller file that covers more |
 | [upstream.md](upstream.md) | the six posts and what each is waiting for |
-| `unfinished/…/main-decompile/` in the glitch-research repository | decompiling the game's `main` with IDA (used for the decoder) |
-| `scripts/`, `patches/`, `data/` | the harness, probes, analysis scripts, the Lichii patch, and two raw outputs |
+| `scripts/`, `patches/`, `data/` | the build script, probes, analysis scripts, the Lichii patch, and two raw outputs |
 
 ## How it works
 
@@ -54,8 +58,8 @@ Everything was measured on 2026-11-17. Each number is **measured** (with its run
 The patch with all of this, plus the builder fixes of [precompiled-file.md](precompiled-file.md), is
 [patches/lichii-prebuild-on-pr1366.patch](patches/lichii-prebuild-on-pr1366.patch).
 
-The Lichii worktree it was made in was removed on 2026-11-17; nothing in it was lost. To recreate it at
-`local/emulator-prebuild/lichii` in this folder, run from the repository root after `./build.sh fetch`:
+To recreate the Lichii worktree it was made in, at `local/emulator-prebuild/lichii` in this folder, run from the
+repository root after `./build.sh fetch`:
 
 ```bash
 S=$PWD/wip/shader-prebuild
@@ -69,7 +73,7 @@ git apply "$S/patches/lichii-prebuild-on-pr1366.patch"
 `gold~2` is patch 0006 of `patches/lichii/`, the state this work was done on; it has not been tried on top of the
 shared JIT cache.
 
-Then build with `scripts/prebuild/build.sh`. That is a full build: the old build tree went with the worktree.
+Then build with `scripts/prebuild/build.sh`. That is a full build.
 
 ## Measurements
 
@@ -136,21 +140,19 @@ Metal's cache.
 - **Done and measured:** the Mac changes, the held-out first-visit test, and two complete preparations of the full
   file.
 - **Closed:** keeping the full file in Metal's cache. The 1 GiB per file limit cannot be raised.
-- **Built, unchecked:** the `-v2` files (full and trimmed). The cleanup run that built them was stopped before it
-  ran the file check and before it rebuilt the app with the run-time skip log.
+- **Built, unchecked, not kept:** the `-v2` files (full and trimmed). The cleanup run that built them was stopped
+  before it ran the file check and before it rebuilt the app with the run-time skip log.
 - **Not installed:** `/Applications/lichii.app` and its Metal cache were not touched.
-- The user's emulator config and shader folder are back to the pre-session backup
-  (`wip/shader-prebuild/local/emulator-prebuild/user-state-backup-2026-11-17/`), except `audio_muted=true`.
 
 ## What to do next
 
 In order. Steps 1–3 need no emulator.
 
-1. **Finish the cleanup (about 1 h, mostly building).** Recreate and build the Lichii worktree (above). Run its
-   `nx2-precompile check` on `static-top1-v2` and `static-v2`. Then refresh `prebuild/app/lichii.app` from the
-   build (that app is the build plus path-60's MoltenVK), so the run-time skip log is in.
+1. **Rebuild what was local.** Recreate and build the Lichii worktree (above) and make a prebuild app from it, with
+   the run-time skip log. Record the three training caches again, rebuild the full and trimmed files with the
+   builder fixes of [precompiled-file.md](precompiled-file.md), and run `nx2-precompile check` on both.
 2. **Binary-archive scale probe (0.5 day, standalone).** Step 1 of [binary-archives.md](binary-archives.md). It
-   decides whether the 7-day route is sound before any MoltenVK work. A first attempt was stopped before it
+   decides whether the 7-day route is sound before any MoltenVK work. The one attempt was abandoned before it
    produced results.
 3. **Small builder fixes.**
    - Raise `--kd` (free in Metal; 82 of 273 held-out "new state" keys).
@@ -167,7 +169,7 @@ In order. Steps 1–3 need no emulator.
    - Build with the private API, so `provokingVertexLast` is reported. The stock app has it and the prebuild app
      does not, and this is suspected as the cause of the grass flashing.
    - Add MoltenVK PRs #2901 and #2905, which help cold boots; see
-     [../emulator-options/README.md](../../research/emulator-options/README.md).
+     [research/emulator-options/README.md](../../research/emulator-options/README.md).
    - Note that turning on last-vertex mode changes key bit 12 again, so the file must be rebuilt for that device.
 7. **Bigger routes, the user's decision.**
    - Binary archives (about 7 days): the full file fits, and the next three become optional.
@@ -181,21 +183,5 @@ In order. Steps 1–3 need no emulator.
 - The spread of any result: every run here is one run.
 - A walk through an area no cache has seen, with any file. The canyon test is the nearest.
 - Frame rate while preparing in the background ("While playing"). Only "Before the game starts" was used.
-- The picture against the practice build. The merged build draws the canyon (`runs/exp-base/shots/_poll.png`).
+- The picture against the practice build. The merged build drew the canyon (`exp-base`).
 - How the cache behaves once play adds its own entries on top of a full one.
-
-## What is kept where
-
-Under `wip/shader-prebuild/local/emulator-prebuild/` (git-ignored):
-
-- `app/lichii.app`: the prebuild app (without the run-time skip log), bundle id `io.github.zortos293.lichii.prebuild`.
-  The Lichii worktree is gone; see "What had to change for Mac" to recreate it.
-- `eval/out-all/`: the builder's inputs and outputs.
-  - Inputs: `inventory.json`, `nx_pairs.json`, `scan.envs`, `game.programs`, the three training caches
-    `cache1..3.fork-v54.bin`, and `drop-dynamic3.json`.
-  - Outputs: `static-v2`, `static-top1-v2`, `static-top1` and upstream's `precompiled.fork-v54.nx2prep`, each with
-    its report.
-- `eval/*.fork-v54.bin`: the recorded caches (`orig`, `live`, `canyon-base`). `eval/*.py`: the evaluation scripts,
-  also in `scripts/prebuild/`.
-- `runs/`: one folder per run label (`stderr.log`, Lichii log where reached, size samples).
-- `user-state-backup-2026-11-17/`: the user's shader folder and config from before this work.

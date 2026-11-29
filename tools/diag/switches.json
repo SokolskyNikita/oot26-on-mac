@@ -34,7 +34,7 @@
    "settable_from": [],
    "in_pinned_build": true,
    "last_checked": "pinned build (LICHII_COMMIT a1ee50a6ef, MOLTENVK_COMMIT dc964d4011), 2026-11-19",
-   "reader": "tools/harness/harness.py (BUILD_RE: settle and the builds count per phase)",
+   "reader": "tools/harness/measure.py (BUILD_RE: settle and the builds count per phase)",
    "hazards": "",
    "source": "src/video_core/renderer_vulkan/vk_pipeline_cache.cpp:3429",
    "tier": "other"
@@ -51,7 +51,7 @@
    "settable_from": [],
    "in_pinned_build": true,
    "last_checked": "pinned build (LICHII_COMMIT a1ee50a6ef, MOLTENVK_COMMIT dc964d4011), 2026-11-19",
-   "reader": "tools/harness/harness.py (BUILD_RE)",
+   "reader": "tools/harness/measure.py (BUILD_RE)",
    "hazards": "",
    "source": "src/video_core/renderer_vulkan/vk_pipeline_cache.cpp:2574",
    "tier": "other"
@@ -68,7 +68,7 @@
    "settable_from": [],
    "in_pinned_build": true,
    "last_checked": "pinned build (LICHII_COMMIT a1ee50a6ef, MOLTENVK_COMMIT dc964d4011), 2026-11-19",
-   "reader": "tools/harness/harness.py (BUILD_RE)",
+   "reader": "tools/harness/measure.py (BUILD_RE)",
    "hazards": "",
    "source": "src/video_core/renderer_vulkan/vk_pipeline_cache.cpp:2451",
    "tier": "other"
@@ -85,7 +85,7 @@
    "settable_from": [],
    "in_pinned_build": true,
    "last_checked": "pinned build (LICHII_COMMIT a1ee50a6ef, MOLTENVK_COMMIT dc964d4011), 2026-11-19",
-   "reader": "tools/harness/harness.py (BUILD_RE)",
+   "reader": "tools/harness/measure.py (BUILD_RE)",
    "hazards": "",
    "source": "src/video_core/renderer_vulkan/vk_graphics_pipeline.cpp:663",
    "tier": "other"
@@ -119,7 +119,7 @@
    "settable_from": [],
    "in_pinned_build": true,
    "last_checked": "pinned build (LICHII_COMMIT a1ee50a6ef, MOLTENVK_COMMIT dc964d4011), 2026-11-19",
-   "reader": "tools/harness/harness.py (main_base); tools/diag/jit.py log (modules)",
+   "reader": "tools/harness/engine.py (main_base); tools/diag/jit.py log (modules)",
    "hazards": "",
    "source": "src/core/loader/nso.cpp:525",
    "tier": "other"
@@ -136,8 +136,8 @@
    "settable_from": [],
    "in_pinned_build": true,
    "last_checked": "pinned build (LICHII_COMMIT a1ee50a6ef, MOLTENVK_COMMIT dc964d4011), 2026-11-19",
-   "reader": "tools/harness/harness.py (outcome 'guest crashed')",
-   "hazards": "only the Hypervisor backend writes this text (src/core/arm/hvf/arm_hvf.cpp); a guest crash under dynarmic leaves other lines, so harness.py's crash check does not recognise it",
+   "reader": "tools/harness/engine.py (outcome 'guest crashed')",
+   "hazards": "only the Hypervisor backend writes this text (src/core/arm/hvf/arm_hvf.cpp); a guest crash under dynarmic writes \"Cannot execute instruction at unmapped address\" instead, which the harness's crash check (engine.py, GUEST_CRASH_LINES) also recognises",
    "source": "src/core/arm/hvf/arm_hvf.cpp:562",
    "tier": "other"
   },
@@ -187,7 +187,7 @@
    "settable_from": [],
    "in_pinned_build": true,
    "last_checked": "pinned build (LICHII_COMMIT a1ee50a6ef, MOLTENVK_COMMIT dc964d4011), 2026-11-19",
-   "reader": "tools/harness/harness.py (boot progress in the window title)",
+   "reader": "tools/harness/metalcache.py (progress_text: boot progress in the window title)",
    "hazards": "",
    "source": "MoltenVK/MoltenVK/GPUObjects/MVKShaderModule.mm:328",
    "tier": "other"
@@ -206,7 +206,7 @@
    "last_checked": "pinned build (LICHII_COMMIT a1ee50a6ef, MOLTENVK_COMMIT dc964d4011), 2026-11-19",
    "reader": null,
    "hazards": "",
-   "source": "tools/harness/harness.py",
+   "source": "tools/harness/engine.py",
    "tier": "other"
   },
   {
@@ -223,7 +223,7 @@
    "last_checked": "pinned build (LICHII_COMMIT a1ee50a6ef, MOLTENVK_COMMIT dc964d4011), 2026-11-19",
    "reader": null,
    "hazards": "",
-   "source": "tools/harness/harness.py",
+   "source": "tools/harness/engine.py",
    "tier": "other"
   },
   {
@@ -240,7 +240,7 @@
    "last_checked": "pinned build (LICHII_COMMIT a1ee50a6ef, MOLTENVK_COMMIT dc964d4011), 2026-11-19",
    "reader": "result.json",
    "hazards": "",
-   "source": "tools/harness/harness.py",
+   "source": "tools/harness/measure.py",
    "tier": "other"
   },
   {
@@ -257,7 +257,7 @@
    "last_checked": "pinned build (LICHII_COMMIT a1ee50a6ef, MOLTENVK_COMMIT dc964d4011), 2026-11-19",
    "reader": "result.json",
    "hazards": "",
-   "source": "tools/harness/harness.py",
+   "source": "tools/harness/engine.py",
    "tier": "other"
   },
   {
@@ -274,7 +274,7 @@
    "last_checked": "pinned build (LICHII_COMMIT a1ee50a6ef, MOLTENVK_COMMIT dc964d4011), 2026-11-19",
    "reader": "result.json",
    "hazards": "",
-   "source": "tools/harness/harness.py",
+   "source": "tools/harness/engine.py",
    "tier": "other"
   },
   {
@@ -291,7 +291,7 @@
    "last_checked": "pinned build (LICHII_COMMIT a1ee50a6ef, MOLTENVK_COMMIT dc964d4011), 2026-11-19",
    "reader": "result.json",
    "hazards": "",
-   "source": "tools/harness/harness.py",
+   "source": "tools/harness/measure.py",
    "tier": "other"
   },
   {
@@ -308,7 +308,7 @@
    "last_checked": "pinned build (LICHII_COMMIT a1ee50a6ef, MOLTENVK_COMMIT dc964d4011), 2026-11-19",
    "reader": "tools/harness/persist.py",
    "hazards": "",
-   "source": "tools/harness/harness.py",
+   "source": "tools/harness/measure.py",
    "tier": "other"
   },
   {
@@ -325,7 +325,7 @@
    "last_checked": "pinned build (LICHII_COMMIT a1ee50a6ef, MOLTENVK_COMMIT dc964d4011), 2026-11-19",
    "reader": "tools/diag/rundir.py",
    "hazards": "",
-   "source": "tools/harness/harness.py",
+   "source": "tools/harness/frameclock.py (tmark)",
    "tier": "other"
   },
   {
@@ -333,7 +333,7 @@
    "level": 1,
    "owner": "harness",
    "kind": "tool",
-   "purpose": "the verify hook's timestamp of every presented frame (CLOCK_UPTIME_RAW ns)",
+   "purpose": "the frame hook's timestamp of every presented frame (CLOCK_UPTIME_RAW ns)",
    "output": "{rd}/frames.bin (little-endian u64 per present)",
    "granularity": "per frame",
    "cost": "none measured; every harness run has it",
@@ -1139,7 +1139,7 @@
    "level": 4,
    "owner": "moltenvk",
    "kind": "env",
-   "purpose": "MoltenVK's log level (tools/verify runs with 2, errors)",
+   "purpose": "MoltenVK's log level",
    "output": "stderr",
    "granularity": "per event",
    "cost": "not measured",
@@ -1149,7 +1149,7 @@
     "LSEnvironment"
    ],
    "in_pinned_build": true,
-   "last_checked": "tools/verify/verify.py run sets it to 2",
+   "last_checked": "set to 2 (errors) by an earlier single-run checker",
    "reader": null,
    "hazards": "",
    "source": "MoltenVK/MoltenVK/Utility/MVKConfigMembers.def:67",
@@ -1386,7 +1386,7 @@
    "settable_from": [],
    "in_pinned_build": true,
    "last_checked": "pinned build (LICHII_COMMIT a1ee50a6ef, MOLTENVK_COMMIT dc964d4011), 2026-11-19",
-   "reader": "tools/harness/harness.py (footprint_mb)",
+   "reader": "tools/harness/measure.py (footprint_mb)",
    "hazards": "",
    "source": null,
    "tier": "other"
@@ -1661,7 +1661,7 @@
    "in_pinned_build": true,
    "last_checked": "earlier build (tools/harness/specs/debugcost2.json)",
    "reader": null,
-   "hazards": "needs jsdbg.py from the glitch-research repository",
+   "hazards": "needs the lldb logger jsdbg.py, which is not in this repository ($OOT26_JSDBG_DIR)",
    "source": "src/common/settings.h:1031",
    "tier": "other"
   },
@@ -1682,7 +1682,7 @@
    "in_pinned_build": true,
    "last_checked": "pinned build (LICHII_COMMIT a1ee50a6ef, MOLTENVK_COMMIT dc964d4011), 2026-11-19",
    "reader": null,
-   "hazards": "set by harness.py and by config/launch-env.txt; a run without it can land on the efficiency cores",
+   "hazards": "set by the harness (engine.py) and by config/launch-env.txt; a run without it can land on the efficiency cores",
    "source": "MoltenVK/MoltenVK/GPUObjects/MVKInstance.mm:284",
    "tier": "proven",
    "verdict": "Required for every measured run: without it a hidden window drops to the efficiency cores"
@@ -3602,7 +3602,7 @@
   "EDEN_NX2_GPU_ONLY_LAZY": "behaviour or tuning",
   "EDEN_NX2_HIDE_WINDOW": "command-line frontend: hidden window",
   "EDEN_NX2_HVF_BURST": "experiment patch: Hypervisor interpreter burst",
-  "EDEN_NX2_HVF_CTL": "experiment patch: live Hypervisor control file (harness.py sets it for variants)",
+  "EDEN_NX2_HVF_CTL": "experiment patch: live Hypervisor control file (the harness sets it for the spec key variants)",
   "EDEN_NX2_HVF_DIRTY_ONLY": "experiment patch: Hypervisor register write-back",
   "EDEN_NX2_HVF_LOOP": "experiment patch: Hypervisor loop interpretation",
   "EDEN_NX2_HVF_RAW_COUNTER": "experiment patch: Hypervisor counter reads",
@@ -3716,6 +3716,8 @@
   "EDEN_NX2_GPUWAIT_SPIN_US": "experiment patch: spin before a host GPU wait (behaviour)",
   "EDEN_NX2_QUERY_WAIT_REPORTS": "experiment patch: a macro read waits only for its own query reports (behaviour)",
   "EDEN_NX2_FENCE_LAZY_US": "experiment patch: report fences are not submitted at once (behaviour)",
-  "EDEN_NX2_SYNC_PAYLOAD_RELEASE": "experiment patch: fence-flagged payload releases are not delayed at low accuracy (behaviour)"
+  "EDEN_NX2_SYNC_PAYLOAD_RELEASE": "experiment patch: fence-flagged payload releases are not delayed at low accuracy (behaviour)",
+  "MVK_P60_NO_SLIM_TEXTURES": "turns MoltenVK patch 0012's slim texture classes off (behaviour)",
+  "MVK_P60_NO_LIFETIME_MARKERS": "experiment patch: -disable-lifetime-markers for library compiles (behaviour)"
  }
 }

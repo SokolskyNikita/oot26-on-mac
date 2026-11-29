@@ -46,7 +46,7 @@ Times assume a first-visit script (the shader folder moved aside and restored ar
 
 1. **Back up (5 min, offline).** Copy `~/.cache/lichii/shader/0400486024dec000/` (`lichii-cache.v2.bin`
    164 MB and `vulkan_pipelines.fork-v54.bin` 197 MB, sizes as listed today), `~/.config/lichii/qt-config.ini`
-   and `custom/0400486024DEC000.ini` to `prebuild/user-state-backup-<date>-eds/`. Even without it nothing is
+   and `custom/0400486024DEC000.ini` to a backup folder in `local/`. Even without it nothing is
    lost: records of the other level stay in the file, skipped but kept (section E5).
 2. **Config for the test (5 min).** Per game, so other titles keep the default: in
    `custom/0400486024DEC000.ini` set `dyna_state\use_global=false` and `dyna_state=2` (EDS2; the enum is
@@ -137,7 +137,7 @@ Times assume a first-visit script (the shader folder moved aside and restored ar
 ### E1. What each level takes out of the key
 
 Source: `src/video_core/renderer_vulkan/fixed_pipeline_state.{h,cpp}`, `vk_pipeline_cache.cpp:1154-1186,
-1700-1720`, `vk_graphics_pipeline.cpp:1851-1890, 2122-2225` in `prebuild/lichii`. **Verified** by reading.
+1700-1720`, `vk_graphics_pipeline.cpp:1851-1890, 2122-2225` in the prebuild worktree ([README.md](README.md)). **Verified** by reading.
 
 Layout (offsets computed from the header; they match `lichii_cache.FPS_OFF` and the 432 bytes observed):
 raw1 0, raw2 4, colour formats 8, driver 16, alpha ref 24, point size 28, swizzles 32, attribute types or
@@ -172,7 +172,7 @@ Other effects:
 
 ### E2. Why Apple defaults to Disabled
 
-`git log -L` over the setting in `prebuild/lichii` (**verified**):
+`git log -L` over the setting in the prebuild worktree (**verified**):
 - `6fcfe7f4f3`, 2025-09-01, Eden PR #372 "[macOS, compat] Allow games to boot in MacOS": added
   `__APPLE__ → 0` with "EDS is forced to 0, otherwise games do not show graphics". No root cause is given.
 - Kept through `e4cbcec2f1` (#3233, the enum), `ee428deb1e` (#3532: EDS3 broke Sonic on Windows, so the
@@ -210,7 +210,7 @@ Other effects:
 Scripts in `scripts/eds/`: `eds_keys.py` (level rules
 and Metal-side parts), `final_counts.py`, `per_pair.py`, `heldout.py`, `residual*.py`, `stride_checks.py`,
 `provoking_by_file.py`; outputs `result.json`, `final_counts.json`, `per_pair.json`, `heldout.json`. Input:
-`prebuild/eval/out-all/cache1..3.fork-v54.bin`, 9,347 graphics records. All have raw1 flags 0, `Size()` 432
+the three training caches `cache1..3.fork-v54.bin` (local, not kept), 9,347 graphics records. All have raw1 flags 0, `Size()` 432
 and no XFB (**verified**). Keys are canonicalised as `state_model_static.canonical` does.
 
 **The provoking-vertex bit is cleared before counting.** The provoking-vertex-last bit (raw2 bit 12) differs between the builds

@@ -14,12 +14,12 @@ never start Lichii.
 | `stutter.py` | `python3 stutter.py [slow\|segments\|split\|totals\|flushes\|all] RUN…`: the stutter trace by phase: slow frames and their causes with a class for each, walk segments with the 10 s summaries, where an ordinary frame's time goes (every-frame trace, repeats pooled by label), the cores' JIT totals at the end of the load and of the run, JIT flushes |
 | `stats.py` | `python3 stats.py RUN…`: the periodic statistics lines of level 3a and the texture cache events, one block per kind, walking against standing |
 | `gpu.py` | `python3 gpu.py [frames\|sync\|slow\|stalls\|gaps\|gapwaits\|gapctx\|perframe\|sigdiff] RUN…`: the frame profiler and the sync trace frame by frame; `sync` needs only `sync.txt` |
+| `threadcpu.py` | `python3 threadcpu.py PID SECONDS [--wait-s N]`: CPU time of every thread of a running process over a window, by thread name, read through libproc without stopping the process (unlike `sample`) |
 | `jit.py` | `python3 jit.py [log\|trace] RUN…`: the per-compile JIT log (`jit.bin`, experiment patch) and the code cache recording (`jit-trace.bin`) |
 | `specs/` | Capture specs for the harness (below) |
 
 All readers are standard-library Python 3 and take run folders (`tools/harness/runs/ab-…/LABEL`) or batch folders
-(`tools/harness/runs/ab-…`, every run in it but the warm-up; `--with-warmup` keeps it). A folder from
-`tools/verify/verify.py run` has another `result.json` and is refused. Every reader takes `--bands` (default
+(`tools/harness/runs/ab-…`, every run in it but the warm-up; `--with-warmup` keeps it). Every reader takes `--bands` (default
 `20,22,26,33`: under 20, 20-22, 22-26, 26-33, 33 ms and over), `--log-clock` and, where it applies, `--phase`
 (`stand1`, `walk`, `stand2`). A run with `variants` reads as one run per variant, labelled `LABEL/VARIANT`.
 
@@ -147,7 +147,7 @@ Used on the pinned build or its test app on 2026-11-19, with a reader, and each 
 | `sample` | 6 | On the offline replay of a JIT recording: register allocator bookkeeping is a third of compile work and instruction encoding 3 %. Hazard: never during a measured phase. | a text report; whole run | pauses the process while it samples (TRACKER.md, measurement rules) | build/src/lichii/tools/nx2/macos_sample.py (per-thread summary) |
 | `shotwatch` | 6 | Watched 22 boots in play for the canopy shards of KNOWN-ISSUES KI-29, all clean. Hazard: captures before presented frame 1,500 are never kept (the boot logos are white); a clean Kokiri Forest scene scores 0.0 % white and the canopy-shard picture 2.6-2.8 %; the bright-saturated score flags a yellow lantern near the camera, so it is off unless asked for. | OUT_DIR/shots.csv, bad-*.png, ref-*.png; per event | about 40-50 ms per capture on the hook's control thread; walk median 19.5 ms and p95 23.2 ms during a 20 s watch against 19.6 and 24.2 ms before it in the same walk (one sample; run ab-20261119-093044 (local run data, not tracked), label fu-fsread) | - |
 | `threadcpu` | 6 | The emulator uses 7.3 of 10 performance cores: six guest core threads 4.3, the three GPU threads 2.1. Hazard: reads two snapshots a window apart, so threads that start or end in between are miscounted. | stdout: ms of CPU per second per thread name; whole run | none seen: the walk it read ran at a 19.8 ms median (one run; run ab-20261119-104210 (local run data, not tracked), label cpu-threads) | - |
-| `MVK_P60_NO_APPNAP` | hygiene | Required for every measured run: without it a hidden window drops to the efficiency cores. Hazard: set by harness.py and by config/launch-env.txt; a run without it can land on the efficiency cores. | none; whole run | none measured; every harness run sets it | - |
+| `MVK_P60_NO_APPNAP` | hygiene | Required for every measured run: without it a hidden window drops to the efficiency cores. Hazard: set by the harness (engine.py) and by config/launch-env.txt; a run without it can land on the efficiency cores. | none; whole run | none measured; every harness run sets it | - |
 
 ### Untested here, worth trying
 
@@ -178,16 +178,16 @@ Written in every run without a switch: Lichii's log lines, and what the harness 
 | Switch | What | Output, granularity | Cost | Reader |
 | --- | --- | --- | --- | --- |
 | `nx2:vi2 last 600 presents` | Lichii's own frame counter: mean and max frame time, hitches over 100 ms, GPU fence wait, composite, presents run a frame ahead, vblanks asked against real time. Hazard: counts game presents, menus and loading included; one line covers about 10 s, so it is placed by the time it was written | log: nx2:vi2 last 600 presents: frame N us (max N, N over 100 ms), …; per 600 presents | none (always on) | tools/diag/frames.py vi2 |
-| `Runtime pipelines in the last 10 s` | Pipelines built at run time and their GPU-thread ms | log: Runtime pipelines in the last 10 s: N built, …; per 10 s | none (always on) | tools/harness/harness.py (BUILD_RE: settle and the builds count per phase) |
-| `Bounded pipeline wait` | Time the GPU thread waited for pipelines still building | log: Bounded pipeline wait: N ms spent in the last 10 s; per 10 s | none (always on) | tools/harness/harness.py (BUILD_RE) |
-| `Background prebuild` | The boot's background pipeline prebuild finishing | log: Background prebuild done N s after the boot load began; whole run | none (always on) | tools/harness/harness.py (BUILD_RE) |
-| `pipeline build failed` | A graphics pipeline the driver could not build | log: Graphics pipeline build failed: …; per event | none (always on) | tools/harness/harness.py (BUILD_RE) |
+| `Runtime pipelines in the last 10 s` | Pipelines built at run time and their GPU-thread ms | log: Runtime pipelines in the last 10 s: N built, …; per 10 s | none (always on) | tools/harness/measure.py (BUILD_RE: settle and the builds count per phase) |
+| `Bounded pipeline wait` | Time the GPU thread waited for pipelines still building | log: Bounded pipeline wait: N ms spent in the last 10 s; per 10 s | none (always on) | tools/harness/measure.py (BUILD_RE) |
+| `Background prebuild` | The boot's background pipeline prebuild finishing | log: Background prebuild done N s after the boot load began; whole run | none (always on) | tools/harness/measure.py (BUILD_RE) |
+| `pipeline build failed` | A graphics pipeline the driver could not build | log: Graphics pipeline build failed: …; per event | none (always on) | tools/harness/measure.py (BUILD_RE) |
 | `JIT code cache flush requested` | A JIT flush asked for (debug server jit_clear, EDEN_NX2_JIT_FLUSH_ON_STALL) | log: JIT code cache flush requested (why), generation N; per event | none (always on) | tools/diag/stutter.py flushes |
-| `Module main loaded at` | Load address of each guest module (ASLR: differs every boot) | log: Module NAME loaded at 0x… (size 0x…); per event | none (always on) | tools/harness/harness.py (main_base); tools/diag/jit.py log (modules) |
-| `Unhandled guest exception` | A guest exception the CPU backend could not handle. Hazard: only the Hypervisor backend writes this text (src/core/arm/hvf/arm_hvf.cpp); a guest crash under dynarmic leaves other lines, so harness.py's crash check does not recognise it | log (critical): Unhandled guest exception: syndrome …, pc …; per event | none (always on) | tools/harness/harness.py (outcome 'guest crashed') |
+| `Module main loaded at` | Load address of each guest module (ASLR: differs every boot) | log: Module NAME loaded at 0x… (size 0x…); per event | none (always on) | tools/harness/engine.py (main_base); tools/diag/jit.py log (modules) |
+| `Unhandled guest exception` | A guest exception the CPU backend could not handle. Hazard: only the Hypervisor backend writes this text (src/core/arm/hvf/arm_hvf.cpp); a guest crash under dynarmic writes "Cannot execute instruction at unmapped address" instead, which the harness's crash check (engine.py, GUEST_CRASH_LINES) also recognises | log (critical): Unhandled guest exception: syndrome …, pc …; per event | none (always on) | tools/harness/engine.py (outcome 'guest crashed') |
 | `Device fault` | After a Vulkan device loss: what VK_EXT_device_fault reports. Hazard: Lichii exits after a device loss | log (critical): Device fault: …, Device fault address N: …; per event | none (always on) | - |
 | `Memory trace` | On the first failed device allocation: process commit, heaps and their budgets. Hazard: the same prefix every 2 s with EDEN_NX2_MEM_TRACE | log: Memory trace: …; per event | none (always on) | - |
-| `[mvk-diag] mesh position fixup` | The mesh position fix applied to a mesh shader as it is compiled (off with MVK_ALLINONE_NO_MESH_FLIP) | stderr: [mvk-diag] mesh position fixup added (N mesh shaders so far); per event | none (always on) | tools/harness/harness.py (boot progress in the window title) |
+| `[mvk-diag] mesh position fixup` | The mesh position fix applied to a mesh shader as it is compiled (off with MVK_ALLINONE_NO_MESH_FLIP) | stderr: [mvk-diag] mesh position fixup added (N mesh shaders so far); per event | none (always on) | tools/harness/metalcache.py (progress_text: boot progress in the window title) |
 | `stderr.log` | Lichii's stdout and stderr for the run | {rd}/stderr.log; whole run | none (every harness run) | - |
 | `hang-sample.txt` | A 3 s macOS sample of Lichii when the boot hangs | {rd}/hang-sample.txt; whole run | none (every harness run) | - |
 | `rss_mb / footprint_mb` | Resident memory (ps) and footprint (footprint -p) at the end of the stand | result.json rss_mb, footprint_mb; whole run | none (every harness run) | result.json |
@@ -245,7 +245,7 @@ with bytes).
 
 | Switch | What | Output, granularity | Cost | Reader |
 | --- | --- | --- | --- | --- |
-| `MVK_CONFIG_LOG_LEVEL` | MoltenVK's log level (tools/verify runs with 2, errors) | stderr; per event | not measured | - |
+| `MVK_CONFIG_LOG_LEVEL` | MoltenVK's log level | stderr; per event | not measured | - |
 | `MVK_CONFIG_TRACE_VULKAN_CALLS` | A line per Vulkan call MoltenVK receives. Hazard: per call: tens of thousands a frame | stderr; per event | not measured | - |
 | `MVK_CONFIG_DEBUG` (with `MVK_DEBUG`) | MoltenVK debug mode (shader conversion logging and checks) | stderr; per event | not measured | - |
 
@@ -265,7 +265,7 @@ runs whose frame times are not used.
 | --- | --- | --- | --- | --- |
 | `EDEN_NX2_SAMPLE` (with `EDEN_NX2_SAMPLE_OUT`, `EDEN_NX2_SAMPLE_START`, `EDEN_NX2_SAMPLE_SECONDS`) | Lichii's built-in thread sampler. Hazard: Windows only (src/common/nx2_sampler.cpp) | EDEN_NX2_SAMPLE_OUT; whole run | not measured | - |
 | `sample (debug call)` | The built-in sampler through the debug server. Hazard: Windows only: returns 'the sampler is Windows only' | debug server reply; whole run | not measured | - |
-| `footprint` | MacOS's memory footprint of a process | text; whole run | none measured; the harness runs it once after the stand | tools/harness/harness.py (footprint_mb) |
+| `footprint` | MacOS's memory footprint of a process | text; whole run | none measured; the harness runs it once after the stand | tools/harness/measure.py (footprint_mb) |
 | `metalperftrace` | Apple's always-on Metal performance record: per second, for each program that draws through a Metal layer, frames, time on the GPU, CPU begin-to-present time, drawable wait; resource use per process. Hazard: per second and per program, with nothing per pass: it cannot show who had the GPU inside one frame; its earlier reader (mpt_report.py) is lost; never attach listen. Tested: per second and per program, with only lichii and iTerm2 listed; cannot show who has the GPU inside a frame | `metalperftrace collect --last 10m DIR` writes an .atrc file for any past window; `metalperftrace overview [--json --json-include-timeline] FILE` prints it; per second | collect is passive (the record is always on); listen hung two runs (TRACKER.md) | - |
 | `powermetrics` | Apple's sampler of CPU time per program and of GPU power and idle time, every 100 ms or more. Hazard: needs sudo; its GPU time per program reads 0.00 for every program on this macOS, so it cannot say who has the GPU; samples come about 113 ms apart at -i 100. Tested: GPU time per program reads zero; did show the emulator at 7.3 cores and the GPU idle 80 % of the time without it | `sudo powermetrics --samplers tasks,gpu_power --show-process-gpu -i 100 -n N`: text, one block per sample; per second | not measured (the walk it sampled ran at a 19.9 ms median) | - |
 | `MTL_DEBUG_LAYER` (with `MTL_DEBUG_LAYER_ERROR_MODE`, `MTL_DEBUG_LAYER_WARNING_MODE`) | Metal API validation | stderr / unified log; per event | frames 4-6x slower, about 250 ms, with shader validation (TRACKER.md) | - |
@@ -274,7 +274,7 @@ runs whose frame times are not used.
 | `EDEN_NX2_GPU_TRACE` (with `EDEN_NX2_GPU_TRACE_PRESENTS`) | A GPU trace (.lxtrace: snapshot, submits, CPU writes, maps, presents) starting when <dir>/record.now appears. Hazard: 2.3 GB for 120 presents; holds game data | <dir>/trace-*.lxtrace; whole run | a recording GPU trace costs 54 ms a frame (TRACKER.md, measurement rules) | tools/speckcheck, tools/statecheck (replay with eden-cli --replay) |
 | `trace_record` (with `trace_stop`, `trace_status`) | The same GPU trace started through the debug server (in a spec: server_calls) | an .lxtrace in the debug server's dump folder; whole run | 54 ms a frame while recording (TRACKER.md) | tools/speckcheck, tools/statecheck |
 | `capture_bundle` | The Report a Bug bundle: logs, settings, screenshot, frame times, a frame capture with shaders. Hazard: holds game data | a zip; whole run | 24 MB zip in 6.6 s (research/emulator-options) | build/src/lichii/tools/nx2/bundle_index.py |
-| `use_gdbstub` | Lichii's GDB stub; the harness's jsdbg attaches lldb through it. Hazard: needs jsdbg.py from the glitch-research repository | lldb session (jsdbg.log); whole run | about 4 ms a frame walking with a debugger attached (TRACKER.md) | - |
+| `use_gdbstub` | Lichii's GDB stub; the harness's jsdbg attaches lldb through it. Hazard: needs the lldb logger jsdbg.py, which is not in this repository ($OOT26_JSDBG_DIR) | lldb session (jsdbg.log); whole run | about 4 ms a frame walking with a debugger attached (TRACKER.md) | - |
 
 #### Measurement hygiene
 

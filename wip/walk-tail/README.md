@@ -134,8 +134,8 @@ so only a p99 under about 26 ms is repeated.
 
 ## The Hypervisor backend on this walk
 
-The patched Hypervisor backend ([wip/hypervisor](../hypervisor/README.md), `build/hvf/app-hvf-final`, in its own
-data root) against the pinned build on the JIT, one batch, other programs open (run ab-20261119-144645):
+The patched Hypervisor backend ([wip/hypervisor](../hypervisor/README.md), the app its `scripts/build-final.sh`
+makes, in its own data root) against the pinned build on the JIT, one batch, other programs open (run ab-20261119-144645):
 
 | Run | Walk p50 / p95 / p99 / max (ms) | Boot / load (s) |
 | --- | --- | --- |
@@ -155,6 +155,6 @@ Hypervisor work. Pictures and the lighting cube were clean in all four runs; fou
    of the installed build, pictures looked at and load times compared, then a commit on `gold`, patch 0008,
    `versions.lock` and a `TRACKER.md` row.
 2. Record a Metal System Trace of one walk (needs Xcode) to see what runs on the GPU in the gaps.
+3. Repeat the closed-programs walks after a restart with nothing else open, for the floor of causes 2 and 3.
 4. Removing the compiles altogether needs a code cache kept across boots or the Hypervisor backend (section
    above); a faster compiler alone has not moved p99.
-3. Repeat the closed-programs walks after a restart with nothing else open, for the floor of causes 2 and 3.

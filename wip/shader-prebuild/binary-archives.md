@@ -139,10 +139,10 @@ Times are working time. Steps 7 and 8 need the emulator.
    safe for MoltenVK's reflection was not read.
 6. **Switch (0.25 d).** Lichii itself needs no change: its preparation already builds every record and drops it,
    which is what collect mode needs. The environment variables go in the launch script or `LSEnvironment`.
-7. **Small end-to-end test (1 d, emulator).** Build MoltenVK with `path-60/build.sh mvk` and collect the 5,114-record
+7. **Small end-to-end test (1 d, emulator).** Build MoltenVK with `./build.sh mvk` and collect the 5,114-record
    `t2` subset (`scripts/prebuild/subset.py`). Then use it with `MTL_SHADER_CACHE_SIZE=0` and a fresh bundle id.
    - Expect close to `t3`'s 3.5 s, not `t2`'s 198 s, with zero strict misses.
-   - Compare screenshots against `runs/exp-base/shots/_poll.png`.
+   - Compare screenshots against those of a run without the archive.
 8. **Full collection and first-visit test (0.5 d of work, about 3 h of machine time, emulator).** Collect all
    records. Compare the time against 105 minutes, the disk use, and peak memory against 7.2 GB. Then repeat the
    `exp-pred2` first-visit run twice with Metal's cache off.

@@ -8,7 +8,8 @@ from dbg import call, kab  # noqa: E402
 
 
 def find_link():
-    """Link's physics actor, through the player vtable (refs/kabosune/structures.md)."""
+    """Link's physics actor, through the player vtable (Kabosune's docs/structures.md,
+    https://github.com/Kabosune/oot-remake-modding)."""
     pat = struct.pack("<Q", kab(0x84b6c460)).hex(); start = None
     while True:
         p = dict(pattern=pat, regions="all", max_hits=256, budget_ms=10000)

@@ -1,7 +1,8 @@
-# Player 1 on the keyboard: KEY=VALUE as in ~/.config/lichii/qt-config.ini. The pinned setup binds player 1 to a
-# virtual DSU controller instead, so the keyboard does not control the game. To play by hand, close Lichii, put
-# these lines into qt-config.ini in place of the ones with the same keys, and set each key's `\default` line to
-# false. Lichii's own controller settings window does the same thing.
+# Player 1 on the keyboard: KEY=VALUE as in ~/.config/lichii/qt-config.ini. The pinned setup leaves player 1's
+# buttons and sticks unbound: the harness and sloperinaGZ scripts press without a binding, and `harness.py play`
+# binds a controller for its own run. To play on the keyboard, close Lichii, put these lines into qt-config.ini in
+# place of the ones with the same keys, and set each key's `\default` line to false. Lichii's own controller
+# settings window does the same thing.
 player_0_button_a="engine:keyboard,toggle:0,code:67"
 player_0_button_b="engine:keyboard,toggle:0,code:88"
 player_0_button_x="engine:keyboard,toggle:0,code:86"

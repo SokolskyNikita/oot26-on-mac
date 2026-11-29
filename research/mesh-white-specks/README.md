@@ -2,8 +2,8 @@
 
 White specks on the moss and grass at the Kokiri cave wall (and elsewhere native mesh shaders draw foliage), in every
 frame there, unless every mesh shader was emulated. The fix is in the pinned build (MoltenVK patch
-`patches/moltenvk/0010-mesh-apply-the-pipeline-s-cull-mode-to-mesh-draws.patch`; library `17f76f69f2`, #2901 plus
-this fix). Measured on an Apple M4 Pro (Mac16,8) under macOS 27.0.1. Run folders named `ab-<date>-<time>` are local
+`patches/moltenvk/0010-mesh-apply-the-pipeline-s-cull-mode-to-mesh-draws.patch`; installed on 2026-11-17 as library
+`17f76f69f2`, #2901 plus this fix). Measured on an Apple M4 Pro (Mac16,8) under macOS 27.0.1. Run folders named `ab-<date>-<time>` are local
 run data and are not tracked.
 
 ## Mechanism

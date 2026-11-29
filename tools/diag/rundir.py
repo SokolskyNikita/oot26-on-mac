@@ -297,7 +297,7 @@ def load_run(path, log_clock="auto"):
     path = Path(path)
     res = json.loads((path / "result.json").read_text())
     if _is_verify_run(path, res):
-        raise NotAHarnessRun(f"{path} is a tools/verify run folder (verify.py run: meta.json, marks loaded-standing, "
+        raise NotAHarnessRun(f"{path} is a run folder of an earlier single-run checker (meta.json, marks loaded-standing, "
                              f"walk1, walk2), whose result.json has another schema. The readers in tools/diag take "
                              f"harness run folders (tools/harness/runs/ab-…/LABEL)")
     variants = (res.get("spec") or {}).get("variants")

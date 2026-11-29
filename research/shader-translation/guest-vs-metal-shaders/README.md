@@ -1,9 +1,9 @@
 # The game's Nvidia shaders against their Metal translations
 
-Done 2026-11-17, offline, on an M4 Pro. No emulator was run and no Nvidia hardware was available, so everything about
-Nvidia's side is read from the game's code, not measured. Tools are in
-[`../shader-compare/`](../shader-compare/); the Lichii sources read are those of
-the Lichii tree of that time (`44532bbe15` plus the frame-time fixes; today `build/src/lichii`, branch `gold`).
+Measured 2026-11-17, offline, on an M4 Pro. No emulator was run and no Nvidia hardware was available, so everything
+about Nvidia's side is read from the game's code, not measured. Tools are in
+[`../shader-compare/`](../shader-compare/README.md). The Lichii source read is `44532bbe15` plus the frame-time fixes;
+the same code is in `build/src/lichii`, branch `gold`.
 
 ## Answer
 
