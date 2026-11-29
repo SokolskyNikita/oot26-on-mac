@@ -69,7 +69,7 @@ in the probe was not followed up.
 ## 2. How to repeat the runs
 
 Every run went through the emulator lock with a wrapper, `run_to_spawn.sh`. It calls `verify.py run`
-(`tools/verify` (the single-run checker of the time, removed since; the lock and the frame hook are in `tools/harness`)) on a copy of the app (`fix-app` or `fix2-app`, SHA-1-identical to the
+(an earlier single-run checker) on a copy of the app (`fix-app` or `fix2-app`, SHA-1-identical to the
 originals), writes to `runs/LABEL/`, and sends SIGTERM to its own verify process once the second spawn shot is taken
 (verify kills its Lichii with SIGKILL and frees the lock).
 

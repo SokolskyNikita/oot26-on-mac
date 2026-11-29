@@ -189,7 +189,6 @@ the next boot compile shaders cold; with the PR 2901 library (`path-60/app-mvkp2
 | `tools/speckcheck/speck_report.py RUNS_DIR` | One verdict line per run that has an `at_end` burst |
 | `tools/speckcheck/whitecount.py PNG_OR_DIR` | Share of clipped-white pixels outside the HUD; flags frames over 0.3 % |
 | `tools/harness/dbg.py` | Debug-server calls: `capture_frame`, `capture_bundle`, `screenshot`, `reject_shaders`, `trace_record` |
-| `verify.py compare REF CAND` (removed with `tools/verify` on 2026-11-29; in git history) | Tile difference between two screenshots |
 | `emulator/mvk-mesh/shader-diff/pairdiff.py NATIVE_DUMP EMU_DUMP` | Native against emulated shader source |
 | `build/old-trees/tg_audit.py DUMP` | Threadgroup memory use of mesh shaders |
 | `emulator/mvk-mesh/metal-validation/run_to_spawn.sh` | A run under Metal's validation layers |

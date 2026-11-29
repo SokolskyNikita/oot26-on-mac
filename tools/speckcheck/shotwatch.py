@@ -14,7 +14,6 @@ With --on-bad, the first time ten captures in a row are bad in one boot it asks 
 
 It starts no emulator and takes no lock: run it beside a harness batch. While no Lichii answers it waits. A capture
 runs inside Lichii, so frame times of a watched run are not clean measurements."""
-import socket
 import sys
 import time
 from pathlib import Path
@@ -24,19 +23,7 @@ sys.path.insert(0, str(HARNESS))
 import persist  # noqa: E402
 import dbg  # noqa: E402
 
-PORT = 26799
-
-
-def hook(cmd, timeout=2.0):
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    s.settimeout(timeout)
-    try:
-        s.sendto(cmd.encode(), ("127.0.0.1", PORT))
-        return s.recvfrom(4096)[0].decode()
-    except (socket.timeout, OSError):
-        return ""
-    finally:
-        s.close()
+from frameclock import hook  # noqa: E402  (the frame hook's client)
 
 
 def opt(name, default):

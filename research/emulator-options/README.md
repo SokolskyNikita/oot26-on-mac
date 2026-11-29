@@ -374,7 +374,7 @@ machine.
 Built with `tools/harness/build-variants/prebuild-variants.sh` into separate apps: Apple clang with ThinLTO and
 `-mcpu=apple-m4`; Homebrew LLVM 23.1.5 (needs `-include cstdlib` because newer libc++ no longer brings in
 `std::abort` for sirit); Homebrew LLVM with LTO; and a PGO pair, one instrumented and one optimised with a profile
-trained on one long standard route (`build-variants/pgo-pipeline.sh`).
+trained on one long standard route (the instrumented and profile-using builds are `build-variants/prebuild-variants.sh pgogen` and `pgouse`).
 
 Build details: PGO-use builds pass `-Wno-backend-plugin` (a stale profile for a few standard-library functions failed
 SPIRV-Tools' `-Werror`); upstream-LLVM LTO links Lichii with lld (Apple's ld64 can't read upstream bitcode) and turns

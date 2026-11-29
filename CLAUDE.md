@@ -26,15 +26,15 @@ build and what was tried: [TRACKER.md](TRACKER.md). What is wrong with it: [KNOW
 3. **Input goes through Lichii's debug server or sloperinaGZ's remote control.** Inside a run the harness sends
    buttons and sticks with the debug server's `input` and `input_sequence` calls (`tools/harness/dbg.py`); a held
    game (`harness.py hold`, `play`, `check`, `each`) takes remote-control scripts with `harness.py do`. No
-   controller server is needed. There is
-   no virtual controller here any more.
+   controller server is needed. What each of the two can do and which to use when:
+   [tools/harness/README.md](tools/harness/README.md), "The debug server and sloperinaGZ".
 4. **Game state comes from memory, never from a screenshot.** Screenshots are for checking the picture afterwards,
    and they must be looked at: picture corruption does not show in the logs.
 5. **Only the pinned app on the real folders.** `build/app/lichii.app` (the same as `/Applications/lichii.app`) is
    the only app that may run against `~/.config/lichii`, `~/.local/share/lichii` and `~/.cache/lichii`. A different
    Lichii build, or a MoltenVK library with a different pipeline cache id, makes the next boot translate every shader
    again (about 330 s), and so does coming back. Any other build runs in a private data root (`"home"` in the spec)
-   and with its own bundle id: `python3 tools/harness/test_app.py make NAME --home` makes both.
+   and with its own bundle id: `tools/harness/harness.py apps make NAME --home` makes both.
 6. **Never execute a Lichii binary directly**, not even with `--help` or `--version`: it opens the GUI, rotates the
    log and rewrites the config. `eden-cli` is only run by `tools/statecheck/record.sh` and
    `tools/speckcheck/replay.sh`, which give it a private data folder.
@@ -44,7 +44,7 @@ build and what was tried: [TRACKER.md](TRACKER.md). What is wrong with it: [KNOW
 
 ## Changing the pinned build
 
-A change that is meant to improve frame times is judged by `tools/harness/accept.py` (the rule is in
+A change that is meant to improve frame times is judged by `tools/harness/harness.py accept` (the rule is in
 [tools/harness/README.md](tools/harness/README.md), "Judging a change by frame times"); faster loads (20 %) and a
 visible fault fixed are the other reasons to change the build.
 

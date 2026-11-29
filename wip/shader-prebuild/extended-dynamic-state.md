@@ -42,7 +42,7 @@ preparation runs cold). **A go/no-go alone (TODO steps 1 to 4): about 1 hour.**
 ## TODO
 
 Steps 4 to 12 need the emulator.
-Times assume the harness in `scripts/prebuild/exp.sh` (moves the shader folder aside, restores it) is reused.
+Times assume a first-visit script (the shader folder moved aside and restored around a run) is written on `tools/harness`.
 
 1. **Back up (5 min, offline).** Copy `~/.cache/lichii/shader/0400486024dec000/` (`lichii-cache.v2.bin`
    164 MB and `vulkan_pipelines.fork-v54.bin` 197 MB, sizes as listed today), `~/.config/lichii/qt-config.ini`
@@ -52,7 +52,7 @@ Times assume the harness in `scripts/prebuild/exp.sh` (moves the shader folder a
    `custom/0400486024DEC000.ini` set `dyna_state\use_global=false` and `dyna_state=2` (EDS2; the enum is
    Disabled=0, EDS1=1, EDS2=2, EDS3=3, `settings_enums.h:168`). Leave `vertex_input_dynamic_state` alone:
    MoltenVK does not offer it. For the A/B, run the test with an app copy that has its own bundle id (own
-   Metal cache) and a moved-aside shader folder, as `exp.sh` does.
+   Metal cache) and a moved-aside shader folder, as the first-visit runs did.
 3. **Write the key converter (60 to 90 min, offline).** Start from `scripts/eds/eds_keys.py`
    `level_state()`. Set raw1 bits 0 and 1, clear `dynamic_state.raw2` and the cull bits of raw1, clear the
    EDS2 bits (primitive restart, depth bias, rasterize enable), and fold the topology to its class. Then
@@ -275,7 +275,7 @@ tables) covers.
 - **Side by side:** the per-game `custom/0400486024DEC000.ini` holds the level (today
   `dyna_state\use_global=true`, `vertex_input_dynamic_state\use_global=true`); the global file has
   `dyna_state\default=true` (so Disabled on Apple). One shader folder can hold both levels' records, but for
-  clean A/B runs use `exp.sh`'s pattern (folder moved aside and restored, one app copy and bundle id per
+  clean A/B runs use the first-visit runs' pattern (folder moved aside and restored, one app copy and bundle id per
   arm). **Verified** by listing and reading the files, nothing edited.
 
 ## Could not check

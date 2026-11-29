@@ -30,7 +30,7 @@ of wall-clock time. One full tour takes **6–9 hours** of emulator time and res
 ## TODO
 
 The offline steps (1–6) need no emulator. The emulator steps (7–12) launch Lichii and move the shader
-folder aside the way `exp.sh` does.
+folder aside the way the first-visit runs did.
 
 1. **Extract all 80 warp maps with `ootx`** (2 h, offline). Get the StartPos and DestinationAnchor actors, the
    `DungeonRoomArea` boxes, map extents and placements from `extractor/` (`ootx map GAME.nup <banc> …`). Forest Temple
@@ -95,7 +95,7 @@ folder aside the way `exp.sh` does.
 12. **Rebuild, prepare and validate** (1.5 h of emulator time).
     1. Build the file without the held-out maps.
     2. Prepare it. At about 50k records against the README's 311k in 105 min, this should take about 15–25 min.
-    3. Run the `exp.sh`-style first-visit test at the held-out map: a warp from the save, then that map's tour
+    3. Run the first-visit test at the held-out map: a warp from the save, then that map's tour
        route. Compare against the full 311k file and the everything-cached floor.
 
     Pass: compile work and time over 33 ms are no worse than with the 311k file, and the file fits Metal's

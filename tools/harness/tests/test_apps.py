@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline tests of test_app.py on made-up apps and cache folders: nothing is signed, booted or read from the real
+"""Offline tests of apps.py on made-up apps and cache folders: nothing is signed, booted or read from the real
 Metal caches.
 
     python3 -m unittest discover -s tools/harness/tests -v
@@ -15,7 +15,7 @@ HARNESS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HARNESS))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import metalcache as mc  # noqa: E402
-import test_app as ta  # noqa: E402
+import apps as ta  # noqa: E402
 from test_metalcache import NEW, OLD, make_cache  # noqa: E402
 
 

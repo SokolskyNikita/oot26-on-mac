@@ -89,7 +89,7 @@ retested.
 
 - **Stock Lichii build 228** (its own MoltenVK 1.4.1 fork, mesh shaders emulated): 39.4–39.6 ms standing, 152
   "Texture arrays exceed descriptor limits" errors a run (fixed upstream by Lichii PR #1862, which the pinned base
-  includes) → [research/mac-performance](research/mac-performance/README.md), `tools/verify` (the single-run checker of the time, removed since; the lock and the frame hook are in `tools/harness`).
+  includes) → [research/mac-performance](research/mac-performance/README.md).
 - **Fixed in the pinned build:**
   - White specks on foliage at the Kokiri cave wall (27–28 of 30 frames) →
     `patches/moltenvk/0010-mesh-apply-the-pipeline-s-cull-mode-to-mesh-draws.patch`;

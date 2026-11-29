@@ -70,7 +70,7 @@ def failure_dump(rd, res):
 
 
 # The game's UI manager (sloperinaGZ's slot, refs/kabosune/sloperina-findings.md): a list of open UI screens. Which
-# slots are set tells the screens apart (mapped live 2026-11-17, debugsrv/uisig.py):
+# slots are set tells the screens apart (mapped live 2026-11-17; ui_signature() prints them):
 #   title: 31 34 40 47 53 54 59 61   Load list: + 35 36   a save's Load dialog: + 38
 #   loading: 55 (35/36/38 gone)      in game: the HUD screens (slot 0 among them) and no 55
 # The Load list's cursor (0 = top entry) is an int at +0x1520 of screen 36.
@@ -83,6 +83,16 @@ def ui_screens():
     q = lambda a, n=1: [int(x, 16) for x in call("read_memory", address=hex(a), size=8 * n, **{"as": "u64"})["u64"]]
     ui = q(q(kab(UI_SLOT))[0])[0]; cnt, arr = q(ui + 8, 2)
     return {i: e for i, e in enumerate(q(arr, cnt)) if e}
+
+
+def ui_signature():
+    """The UI state in one dict: the set slots of the UI manager's screen list (slot: vtable as an offset in
+    main) and the scene's vtable. How the menu states above were told apart; `harness.py status` prints it."""
+    q = lambda a, n=1: [int(x, 16) for x in call("read_memory", address=hex(a), size=8 * n, **{"as": "u64"})["u64"]]
+    ui = q(q(kab(UI_SLOT))[0])[0]; cnt, arr = q(ui + 8, 2)
+    scr = {i: q(e)[0] - dbg.MAIN for i, e in enumerate(q(arr, cnt)) if e}
+    sm = q(kab(0x84eb7648))[0]; cur = q(sm + 0x1f0)[0]
+    return {"screens": {i: hex(v) for i, v in sorted(scr.items())}, "scene": hex(q(cur)[0] - dbg.MAIN) if cur else None}
 
 
 def list_cursor(scr):

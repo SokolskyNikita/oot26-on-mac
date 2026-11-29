@@ -15,6 +15,8 @@
     ./harness.py home make DIR [--with-shader-cache]     # a private Lichii data root, copied from the real one
     ./harness.py home master [--home DIR] [--force]      # the master config, from qt-config.ini, checked first
     ./harness.py paths [--home DIR] [SPEC.json]          # what a run would read and write (launches nothing)
+    ./harness.py apps list | make NAME [--lichii BIN] [--moltenvk DYLIB] [--home] | ensure NAME | clean NAME
+    ./harness.py accept RUNS_DIR CONTROL_PREFIX CHANGE_PREFIX [--phase walk]   # the frame-time rule on paired runs
     ./harness.py lock status | run [--wait S] [--minutes M] -- CMD ... | renew [--minutes M] | break --reason WHY
 
   one held game (session.py), by default on the play root with sloperinaGZ's remote control on:
@@ -22,6 +24,7 @@
     ./harness.py hold [--save NAME] [--title TEXT]       # for scripts: run it in the background, then `wait`
     ./harness.py check [--plugin DIR] [CHECK ...]        # boot, run checks.py's checks, stop: pass or fail
     ./harness.py each --boots N [--save NAME] -- CMD ... # CMD once per fresh boot, the game held while it runs
+    ./harness.py each --spec SPEC.json -- CMD ...        # the same, one boot per spec entry (its cfg, env, save)
     ./harness.py wait | status | release                 # until a game is held | what is held | end the hold
     ./harness.py do LINE ...                             # a remote-control script to the held game
     ./harness.py menu ... | shot ...                     # menu.py and shot.py against the held game
@@ -116,7 +119,9 @@ def parser():
     ck = held("check", "boot, run checks.py's checks, stop", 1500)
     ck.add_argument("checks", nargs="*", metavar="CHECK")
     ea = held("each", "a command once per fresh boot", 1500)
-    ea.add_argument("--boots", type=int, required=True)
+    ea.add_argument("--boots", type=int, help="how many boots (not with --spec: one boot per entry there)")
+    ea.add_argument("--spec", type=Path, metavar="SPEC.json", help="one boot per entry of this spec file, with its "
+                    "cfg, env, save, app and home; each is loaded and held as the other boots are")
     ea.add_argument("command", nargs=argparse.REMAINDER, help="-- CMD ...; it finds the game with session.attach()")
     wt = sub.add_parser("wait", help="wait until a game is held"); wt.add_argument("--timeout", type=int, default=4500)
     sub.add_parser("status", help="the held game and the lock")
@@ -125,6 +130,8 @@ def parser():
     do.add_argument("lines", nargs="+", metavar="LINE")
     sub.add_parser("menu", help="menu.py against the held game").add_argument("words", nargs=argparse.REMAINDER)
     sub.add_parser("shot", help="shot.py against the held game").add_argument("words", nargs=argparse.REMAINDER)
+    sub.add_parser("apps", help="test apps: make NAME | ensure NAME | list | clean NAME (apps.py)")
+    sub.add_parser("accept", help="the frame-time rule on paired runs: RUNS_DIR CONTROL_PREFIX CHANGE_PREFIX")
     lk = sub.add_parser("lock", help="the emulator lock").add_subparsers(dest="what", required=True)
     lk.add_parser("status", help="exit code 0 free, 1 held, 2 held but stale or past its lease")
     lr = lk.add_parser("run", help="run any command holding the lock")
@@ -193,8 +200,14 @@ def held_cmd(a, argv):
         if unknown:
             raise SystemExit(f"no such check: {unknown}; there are {list(checks.BY_NAME)}")
     command = a.command[1:] if getattr(a, "command", [])[:1] == ["--"] else getattr(a, "command", [])
-    if a.cmd == "each" and not command:
-        raise SystemExit("each: no command (each --boots N -- CMD ...)")
+    if a.cmd == "each":
+        if not command:
+            raise SystemExit("each: no command (each --boots N -- CMD ...)")
+        if bool(a.boots) == bool(a.spec):
+            raise SystemExit("each: give --boots N or --spec SPEC.json, one of the two")
+        entries = load_spec(a.spec) if a.spec else None
+        if entries:
+            a.boots = sum(int(e.get("repeat", 1)) for e in entries)
     gold = a.root == "gold"
     if gold and (a.plugin or a.app):
         raise SystemExit("--root gold is the pinned app with the installed plugin: no --app or --plugin there (rule 5)")
@@ -212,6 +225,10 @@ def held_cmd(a, argv):
     elif a.plugin:
         install_plugin(Home(home), a.plugin)
     spec = held_spec(a, app, home)
+    specs = [spec]
+    if a.cmd == "each" and a.spec:                     # one boot per entry: its own settings over the common ones
+        common = {k: v for k, v in spec.items() if k not in ("label", "desc", "repeat")}
+        specs = [{**common, **e, "profile": "load", "hold": True, "after_hold": "stop"} for e in entries]
     say(f"data root: {home or 'the real folders'}; app: {app or DEFAULT_APP}")
     done, code = threading.Event(), [0]
 
@@ -240,7 +257,8 @@ def held_cmd(a, argv):
                     code[0] = code[0] or int(bool(picture.get("corrupt")))
                     s.do("input off", "run", check=False)
                 else:
-                    rc = subprocess.call(command, env={**os.environ, "OOT26_BOOT": str(boot + 1)})
+                    rc = subprocess.call(command, env={**os.environ, "OOT26_BOOT": str(boot + 1),
+                                                           "OOT26_LABEL": str(s.info.get("label"))})
                     say(f"boot {boot + 1}/{a.boots}: {' '.join(command)[:60]} exited {rc}")
                     code[0] = code[0] or rc
             except Exception as e:  # noqa: BLE001  (the game must be released whatever the client did)
@@ -249,7 +267,7 @@ def held_cmd(a, argv):
                 s.release()
 
     th = threading.Thread(target=client, daemon=True); th.start()
-    results = run_batch([spec], None)
+    results = run_batch(specs, None)
     done.set(); th.join(timeout=30)
     bad = [r["outcome"] for r in results if not r["outcome"].startswith("completed")]
     for r in results:
@@ -265,6 +283,13 @@ def session_cmd(a):
     if a.cmd == "status":
         info = session.read()
         print(json.dumps(info, indent=1) if info else f"no held game ({session.FILE})")
+        if info:
+            try:
+                session.attach()                      # sets main's address for this boot
+                import engine
+                print("ui:", json.dumps(engine.ui_signature()))
+            except Exception as e:  # noqa: BLE001  (the game may be mid-load, or gone)
+                print(f"ui: unreadable ({e})")
         print(lock.status()[0])
         return 0 if info else 1
     if a.cmd == "wait":
@@ -292,6 +317,12 @@ def main(argv=None):
     # blocks, which kill this run's Lichii and put the config back.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["apps"]:                          # test apps (apps.py) and the frame-time rule (accept.py):
+        import apps                                   # their own flags, passed through whole
+        return apps.main(argv[1:])
+    if argv[:1] == ["accept"]:
+        import accept
+        return accept.main(argv[1:])
     if argv[:1] in (["menu"], ["shot"]):              # their own words and flags, passed through whole
         return session_cmd(argparse.Namespace(cmd=argv[0], words=argv[1:]))
     a = parser().parse_args(argv)

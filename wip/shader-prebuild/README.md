@@ -87,7 +87,7 @@ Then build with `scripts/prebuild/build.sh`. That is a full build: the old build
 Same load each time: boot, menus, load the top save, stand. Each run used empty Lichii caches and a fresh Metal
 cache (an app copy with its own bundle id). The top save loads into a desert canyon, not Kokiri Forest, so the
 harness did not walk its route; the runs are still alike. The training cache lacked 192 of the canyon's 509
-graphics pipelines. **Measured** (`scripts/prebuild/exp.sh`, `scripts/prebuild/hitches.py`).
+graphics pipelines. **Measured** (`scripts/prebuild/hitches.py`).
 
 | Run | Label | Compile work on workers | Time over 33 ms | Frames over 250 ms | Worst frame |
 | --- | --- | ---: | ---: | ---: | ---: |

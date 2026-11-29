@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The frame-time acceptance rule for a change to the pinned build, applied to paired harness runs.
 
-    python3 accept.py RUNS_DIR CONTROL_PREFIX CHANGE_PREFIX [--phase walk]
+    ./harness.py accept RUNS_DIR CONTROL_PREFIX CHANGE_PREFIX [--phase walk]
 
 Runs are paired by the suffix after the prefix (route-off-1 with route-on-1). For p50, p95 and p99 of the phase, a
 pair's ratio is (60 - fps of the control) / (60 - fps of the change): how much of the shortfall from 60 fps the
@@ -50,6 +50,3 @@ def main(argv):
     print("ACCEPTED" if ok else "NOT ACCEPTED")
     return 0 if ok else 1
 
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Test apps: copies of the pinned app with their own bundle id, for runs of anything that is not the pinned build.
 
-    python3 test_app.py make NAME [--lichii BINARY] [--moltenvk DYLIB] [--home] [--force]
-    python3 test_app.py ensure NAME
-    python3 test_app.py list
-    python3 test_app.py clean NAME
+    ./harness.py apps make NAME [--lichii BINARY] [--moltenvk DYLIB] [--home] [--force]
+    ./harness.py apps ensure NAME
+    ./harness.py apps list
+    ./harness.py apps clean NAME
 
 make   copies build/app/lichii.app to build/test-apps/NAME/lichii.app, puts the given Lichii binary and MoltenVK
        library in (each optional), sets the bundle id to io.github.zortos293.lichii.NAME and signs a binary it was
@@ -204,8 +204,8 @@ def clean(name, apps=APPS, user_cache=None):
     return removed
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter,
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="harness.py apps", description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog=__doc__.split("\n\n", 2)[2])
     sub = ap.add_subparsers(dest="cmd", required=True)
     m = sub.add_parser("make"); m.add_argument("name")
@@ -215,7 +215,7 @@ def main():
     e = sub.add_parser("ensure"); e.add_argument("name")
     sub.add_parser("list")
     c = sub.add_parser("clean"); c.add_argument("name")
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     if a.cmd == "make":
         made = make(a.name, lichii=a.lichii, moltenvk=a.moltenvk, force=a.force)
         print(json.dumps(made, indent=1))
@@ -224,7 +224,8 @@ def main():
                   "file of a data root is not valid for it, and the first boot will be cold")
         home = APPS / a.name / "home"
         if a.home and not home.exists():
-            subprocess.run([sys.executable, str(HERE / "harness.py"), "home", "make", str(home), "--with-shader-cache"], check=True)
+            import roots
+            roots.make_home(home, with_shader_cache=True)
         print(f'in a spec: "app": "{made["app"]}"' + (f', "home": "{home}"' if home.exists() else
               f'  (no data root yet: --home makes {home})'))
     elif a.cmd == "ensure":
@@ -235,11 +236,8 @@ def main():
         print(f"{'name':16} {'Metal cache':>11}  {'written':16}  {'stale':5}  app")
         for r in rows:
             print(f"{r['name']:16} {r['cache_mib']:>7} MiB  {r['written'] or '-':16}  {'yes' if r['stale'] else 'no':5}  "
-                  f"{r['app'] or ('build/app/lichii.app' if r['name'] == '(pinned)' else '(no app made by test_app.py)')}")
+                  f"{r['app'] or ('build/app/lichii.app' if r['name'] == '(pinned)' else '(no app made by `harness.py apps`)')}")
     else:
         removed = clean(a.name)
         print("\n".join(f"removed {p}" for p in removed) or f"nothing to remove for {a.name}")
-
-
-if __name__ == "__main__":
-    main()
+    return 0

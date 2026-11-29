@@ -300,8 +300,8 @@ def prepare_play(plugin):
         install_plugin(h, plugin)
     remote = tool_settings(h).parent / "remote"
     shutil.rmtree(remote, ignore_errors=True); remote.mkdir()
-    import test_app
-    app, what = test_app.ensure(PLAY_APP)
+    import apps
+    app, what = apps.ensure(PLAY_APP)
     if what != "kept":
         say(f"the app the play root runs on was {what}: {app}")
     return app

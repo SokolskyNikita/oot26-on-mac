@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import whitecount  # noqa: E402
 
 
-HOOK_PORT = 26799  # the verify hook's port, as in harness.py
+HOOK_PORT = 26799  # the frame hook's port, as in ../harness/frameclock.py
 
 
 def hook(cmd):
