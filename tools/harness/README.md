@@ -313,13 +313,14 @@ repository). A spec that asks for it when it is not there stops before the first
 ## The practice tool
 
 The game in this setup has the practice tool sloperinaGZ installed ([PracticeROM/sloperina](https://github.com/PracticeROM/sloperina),
-0.0.14 since 2026-11-26, built from tag `v0.0.14`; its files are in Lichii's `load/0400486024DEC000/sloperinaGZ` and
-`sdmc/sloperinaGZ`, installed as its INSTALLATION.md says, with the build line in `sloperinaGZ/subsdk9-build.txt`).
-The builds it replaced (2026-11-19, and 0.0.13) are kept in `~/.local/share/oot26-backups/` (not under `load/`,
-where Lichii would take them for mods). The smoke test with 0.0.14 (run ab-20261126-112724) walked at 18.9 ms and
-stood at 17.5 ms; with 0.0.13 (run ab-20261126-080917) it was 18.6 and 16.9 ms, and the 2026-11-19 runs with 0.0.9
-gave the same. sloperinaGZ reads the owner's `settings.ini` (version 1) and updates it in memory at
-each boot; the harness puts the file back after each run as before. The harness reads game state from memory and does not need it, except for `variants` (its
+0.0.16 plus six commits since 2026-11-29, built from upstream `master` at `1bac3c2`; its files are in Lichii's
+`load/0400486024DEC000/sloperinaGZ` and `sdmc/sloperinaGZ`, installed as its INSTALLATION.md says, with the build line
+in `sloperinaGZ/subsdk9-build.txt`). The builds it replaced (2026-11-19, 0.0.13 and 0.0.14) are kept in
+`~/.local/share/oot26-backups/` (not under `load/`, where Lichii would take them for mods). The smoke test with this
+build (run ab-20261129-123438) walked at 18.5 ms and stood at 17.1 ms (p50); with 0.0.14 (run ab-20261126-112724)
+it was 18.9 and 17.5 ms, with 0.0.13 (run ab-20261126-080917) 18.6 and 16.9 ms, and the 2026-11-19 runs with 0.0.9
+gave the same. sloperinaGZ reads the owner's `settings.ini` (version 1) and updates it in memory (to version 2 since
+0.0.16) at each boot; the harness puts the file back after each run as before. The harness reads game state from memory and does not need it, except for `variants` (its
 position save and restore, R + D-pad up / down) and `flicker` (which hides its watch panel). `../verify/verify.py
 run` needs it: it finds the spawn point from the tool's watch panel. The numbers in this repository were measured
 with it installed.
