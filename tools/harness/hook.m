@@ -1,4 +1,4 @@
-// libverifyhook.dylib: loaded into Lichii with DYLD_INSERT_LIBRARIES by run.py. Two jobs, no window focus needed:
+// libverifyhook.dylib: loaded into Lichii with DYLD_INSERT_LIBRARIES by harness.py. Two jobs, no window focus needed:
 //
 // 1. Frame clock. Swizzles -[CAMetalLayer nextDrawable] (MoltenVK takes one drawable per presented swapchain image)
 //    and appends the time of each call, as uint64 nanoseconds of CLOCK_UPTIME_RAW, to $VERIFY_DIR/frames.bin.

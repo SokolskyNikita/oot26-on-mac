@@ -342,7 +342,7 @@
    "last_checked": "pinned build (LICHII_COMMIT a1ee50a6ef, MOLTENVK_COMMIT dc964d4011), 2026-11-19",
    "reader": "tools/diag/frames.py",
    "hazards": "indices are presents; result.json marks index it",
-   "source": "tools/verify/hook.m",
+   "source": "tools/harness/hook.m",
    "tier": "proven",
    "verdict": "The clock every figure rests on: percentiles, bands and 300-frame walk segments"
   },

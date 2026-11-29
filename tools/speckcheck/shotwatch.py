@@ -2,7 +2,7 @@
 """shotwatch.py OUT_DIR [--hz 10] [--min-white 0.5] [--min-vivid 0 (off)] [--ref-s 30] [--seconds N]
              [--min-frame 1500] [--on-bad]
 
-Watches a running Lichii for a wrong picture. Asks the frame hook (../verify/hook.m, UDP 127.0.0.1:26799) for a
+Watches a running Lichii for a wrong picture. Asks the frame hook (../harness/hook.m, UDP 127.0.0.1:26799) for a
 window capture --hz times a second, scores each one, and keeps only the captures whose scene has at least
 --min-white percent clipped-white pixels or --min-vivid percent bright saturated pixels (persist.picture_metrics:
 a clean Kokiri Forest scene scores 0.0 white, the canopy-shard picture of 2026-11-19 scored 2.6-2.8). Every capture

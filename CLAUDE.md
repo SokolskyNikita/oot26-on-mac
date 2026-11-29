@@ -26,9 +26,8 @@ build and what was tried: [TRACKER.md](TRACKER.md). What is wrong with it: [KNOW
 3. **Input goes through Lichii's debug server or sloperinaGZ's remote control.** Inside a run the harness sends
    buttons and sticks with the debug server's `input` and `input_sequence` calls (`tools/harness/dbg.py`); a held
    game (`harness.py hold`, `play`, `check`, `each`) takes remote-control scripts with `harness.py do`. No
-   controller server is needed. The DSU pad in
-   `tools/pad/` exists only for `tools/verify/verify.py run` (which starts it itself) and for older live drivers in
-   the glitch-research repository; do not start it for harness runs and do not build new tools on it.
+   controller server is needed. There is
+   no virtual controller here any more.
 4. **Game state comes from memory, never from a screenshot.** Screenshots are for checking the picture afterwards,
    and they must be looked at: picture corruption does not show in the logs.
 5. **Only the pinned app on the real folders.** `build/app/lichii.app` (the same as `/Applications/lichii.app`) is

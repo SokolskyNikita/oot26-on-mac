@@ -56,7 +56,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 DEFAULT_APP = REPO / "build/app/lichii.app"          # the pinned build, made by ./build.sh
 MASTER_NAME = "qt-config.ini.harness-master"
-HOOK = REPO / "tools/verify/build/libverifyhook.dylib"
+HOOK_SRC, HOOK = HERE / "hook.m", HERE / "build/libverifyhook.dylib"   # the frame hook (hook.m says what it does)
 # The lldb logger (jsdbg.py) lives in the glitch-research repository, not here; only "jsdbg" runs need it, never a
 # measurement. $OOT26_JSDBG_DIR, else emulator/debug beside this repository (where it sits when nested in that one).
 JSDBG = Path(os.environ.get("OOT26_JSDBG_DIR", REPO.parent / "emulator/debug"))
@@ -1041,7 +1041,7 @@ def _one_run(spec, out, attempt="1/1"):
         else:
             ctl = rd / "hvf_ctl.txt"
             # save Link's place at spawn (sloperinaGZ: R + D-up); each variant starts there (R + D-down)
-            # sloperinaGZ wants R held before the D-pad (as pad.py's chords do)
+            # sloperinaGZ wants R held before the D-pad
             chord = lambda d: call("input_sequence", steps=[{"buttons": ["R"], "frames": 4},
                                                             {"buttons": ["R", d], "frames": 6}, {"frames": 20}])
             chord("Up"); home = pos(actor)
@@ -1292,13 +1292,21 @@ def print_paths(h, spec=None):
     print(json.dumps(out, indent=1))
 
 
+def build_hook():
+    """Build the frame hook when it is missing or older than its source."""
+    if not HOOK.exists() or HOOK.stat().st_mtime < HOOK_SRC.stat().st_mtime:
+        HOOK.parent.mkdir(exist_ok=True)
+        subprocess.run(["clang", "-dynamiclib", "-fobjc-arc", "-O2", "-arch", "arm64", "-framework", "Cocoa",
+                        "-framework", "QuartzCore", "-framework", "ImageIO", "-framework",
+                        "UniformTypeIdentifiers", str(HOOK_SRC), "-o", str(HOOK)], check=True)
+
+
 def preflight(spec):
     """Everything a batch needs, checked before the first boot."""
     if GAME is None:
         raise SystemExit("no dump of the game: set OOT26_DUMP to your .nup file, or put *0400486024DEC000*.nup in "
                          "dump/ in this repository or beside it")
-    if not HOOK.exists() or HOOK.stat().st_mtime < (REPO / "tools/verify/hook.m").stat().st_mtime:
-        subprocess.run([sys.executable, str(REPO / "tools/verify/verify.py"), "build-hook"], check=True)
+    build_hook()
     bad = [f"{s.get('label', '?')}: {e}" for s in spec for e in runplan.check(s)]
     if bad:
         raise SystemExit("spec refused (python3 runplan.py lists the keys and profiles):\n  " + "\n  ".join(bad))
@@ -1318,7 +1326,12 @@ def preflight(spec):
 
 def load_spec(f):
     """A spec file's runs. "${REPO}" stands for the repository folder, so specs carry no machine-specific paths."""
-    return json.loads(Path(f).read_text().replace("${REPO}", str(REPO)))
+    try:
+        return json.loads(Path(f).read_text().replace("${REPO}", str(REPO)))
+    except OSError as e:
+        raise SystemExit(f"spec file {f}: {e.strerror}")
+    except ValueError as e:
+        raise SystemExit(f"spec file {f} is not JSON: {e}")
 
 
 def parser():
@@ -1451,6 +1464,24 @@ def install_plugin(h, plugin):
     say("plugin: " + (note.read_text().splitlines()[0] if note.exists() else str(plugin / "subsdk9")))
 
 
+def snapshot_plugin(plugin):
+    """A copy of a plugin build folder's files (subsdk9, its .ips files, remote.py, the build note), taken when the
+    command starts. Snapshots older than a week are removed."""
+    if not (plugin / "subsdk9").exists():
+        raise SystemExit(f"--plugin {plugin}: no subsdk9 in it")
+    store = session.FILE.parent / "plugins"
+    store.mkdir(parents=True, exist_ok=True)
+    for old in store.iterdir():
+        if old.is_dir() and time.time() - old.stat().st_mtime > 7 * 86400:
+            shutil.rmtree(old, ignore_errors=True)
+    snap = store / f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}"
+    snap.mkdir()
+    for f in [plugin / "subsdk9", plugin / "subsdk9.txt", plugin / "remote.py", *plugin.glob("*.ips")]:
+        if f.exists():
+            shutil.copy2(f, snap / f.name)
+    return snap
+
+
 def pad_file(name):
     f = Path(name).expanduser() if name.endswith(".json") else HERE / "pads" / f"{name}.json"
     if not f.exists():
@@ -1500,6 +1531,8 @@ def held_cmd(a, argv):
     if a.pad:
         pad_file(a.pad)
     if not lock.held_by_us():                          # everything below changes shared folders: under the lock
+        if a.plugin:                                   # what is tested is the build as it is now, whatever is
+            argv = [argv[0], "--plugin", str(snapshot_plugin(a.plugin)), *argv[1:]]   # built while this waits
         return under_lock(argv, a.lock_wait, f"harness {a.cmd}", 90 if a.cmd == "play" else 45)
     home = None if gold else PLAY_HOME if a.root == "play" else Path(a.root).expanduser().resolve()
     app = a.app
@@ -1526,6 +1559,9 @@ def held_cmd(a, argv):
             try:
                 if a.cmd == "check":
                     code[0] = checks.main(a.checks)
+                    # A check may end in a warp: the picture is taken once the load is over and Link can move
+                    # again, not of the black loading screen (which would score as clean).
+                    s.do("input off", "run", "wait until control max 1800", "wait 120", check=False, timeout=60)
                     shot = s.run / "check-end.png"
                     shot.write_bytes(__import__("base64").b64decode(s.call("screenshot", height=720)["png_base64"]))
                     import persist

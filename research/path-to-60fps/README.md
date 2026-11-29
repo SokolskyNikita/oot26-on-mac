@@ -15,7 +15,7 @@ keep-encoder, all on by default; the bilinear stand-in is in the build and off u
 [mac-performance](../mac-performance/README.md).
 
 Measured on an Apple M4 Pro (Mac16,8) under macOS 27.0.1, on 2026-11-16, at the Kokiri Forest spawn, 1x, handheld,
-with the verify harness ([`tools/verify`](../../tools/verify/README.md)). "All-in-one" is the first combined build
+with the verify harness (`tools/verify` (the single-run checker of the time, removed since; the lock and the frame hook are in `tools/harness`)). "All-in-one" is the first combined build
 (Lichii patches 0001–0005, MoltenVK patches 0001–0005 under [`patches/`](../../patches/)). Run labels such as
 `p60-a1` or `f-bil-0` name local run folders, which are not tracked. Each number is marked **measured** (with its
 run label) or **inferred**. The code is `patches/lichii/0005-…` and `patches/moltenvk/0007-…` (see "The patches");

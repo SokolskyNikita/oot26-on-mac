@@ -258,7 +258,7 @@ configuration only held standing's pipelines.
 
 Every run used the run script (copy in [mac-performance/patches/run.sh.txt](../mac-performance/patches/run.sh.txt))
 or its full-route variant. Each configuration has its own shader and pipeline caches. The verify harness's hook
-([`tools/verify`](../../tools/verify/README.md)) writes the frame clock. The run screenshots were checked for `b1`,
+(`tools/verify` (the single-run checker of the time, removed since; the lock and the frame hook are in `tools/harness`)) writes the frame clock. The run screenshots were checked for `b1`,
 `p1` and `fsr1`: same position, correct picture.
 
 | Run | What | Standing median | Load (1-min) |

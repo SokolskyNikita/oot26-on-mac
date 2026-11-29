@@ -6,8 +6,6 @@ pinned app on the real folders) are in [../CLAUDE.md](../CLAUDE.md); they are fo
 | Folder | What it does |
 | --- | --- |
 | [harness/](harness/README.md) | Runs the game unattended through Lichii's debug server and compares settings, builds and patches: boots, loads a save by name, walks, stands, records frame times and pictures |
-| [pad/](pad/README.md) | A virtual DSU controller and its client; only `verify.py run` uses it, and starts it itself |
-| [verify/](verify/README.md) | The emulator lock every tool takes before starting Lichii, the frame hook that timestamps each presented frame, and an older single-run checker |
 | [statecheck/](statecheck/README.md) | Replays a recorded GPU trace and checks, draw by draw, that Metal holds the raster state Vulkan asked for |
 | [speckcheck/](speckcheck/README.md) | Screenshot bursts scored for white specks, and GPU trace replay with shader overrides |
 | [diag/](diag/README.md) | Diagnostic capture: every diagnostic switch with its output and cost, readers for the stutter trace, the GPU profiler and sync trace, the JIT recordings and the periodic statistics, and capture specs |
