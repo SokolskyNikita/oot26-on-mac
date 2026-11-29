@@ -80,6 +80,20 @@ def attach():
     return Session(info)
 
 
+def find_remote(folders=()):
+    """sloperinaGZ's host client, the module remote.py: from the first of `folders` that has it (the plugin build
+    a game runs), else from a sloperina clone ($SLOPERINA_REPO/tools, default ~/projects2/sloperina). None when
+    there is none: it is not part of this repository."""
+    clone = Path(os.environ.get("SLOPERINA_REPO") or Path.home() / "projects2/sloperina").expanduser() / "tools"
+    for d in [*folders, clone]:
+        if d and (Path(d) / "remote.py").exists():
+            if str(d) not in sys.path:
+                sys.path.insert(0, str(d))
+            import remote
+            return remote
+    return None
+
+
 class Session:
     def __init__(self, info):
         self.info = info
@@ -112,16 +126,11 @@ class Session:
         return self.dbg.call(method, **params)
 
     def remote(self):
-        """sloperinaGZ's host client, remote.py: the one beside the plugin build this game runs, else the clone's
-        ($SLOPERINA_REPO/tools). It is not part of this repository."""
-        for d in (self.info.get("plugin"), self.run,
-                  Path(os.environ.get("SLOPERINA_REPO") or Path.home() / "projects2/sloperina") / "tools"):
-            if d and (Path(d) / "remote.py").exists():
-                if str(d) not in sys.path:
-                    sys.path.insert(0, str(d))
-                import remote
-                return remote
-        raise SystemExit("no remote.py: set SLOPERINA_REPO to a sloperina clone, or hold a game with --plugin FOLDER")
+        """sloperinaGZ's host client, remote.py (find_remote)."""
+        found = find_remote([self.info.get("plugin"), self.run])
+        if not found:
+            raise SystemExit("no remote.py: set SLOPERINA_REPO to a sloperina clone, or hold a game with --plugin FOLDER")
+        return found
 
     def do(self, *lines, timeout=40, check=True):
         """Run a remote-control script; returns the result texts ("<line> ok ..."). check: every line must be ok."""

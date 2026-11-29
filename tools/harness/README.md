@@ -5,7 +5,11 @@ Tools for running the game unattended in Lichii and A/B-testing settings, builds
 
 | File | What |
 | --- | --- |
-| `harness.py` | The harness: one run per spec entry (waits for this project's builds, boots, loads the save, settles 3 s, walks with turns at walls, stands, measures), results in `runs/`. One command with subcommands: `run`, `plan`, `warm`, `saves`, `home` (the master config and private data roots), `paths`, `lock`. `./harness.py --help` lists them |
+| `harness.py` | The one command: `run`, `plan`, `warm`, `saves`, `home` (the master config and private data roots), `paths`, `lock`, and the held game's `play`, `hold`, `check`, `each`, `wait`, `status`, `release`, `do`, `menu`, `shot`. `./harness.py --help` lists them. It only reads the command line; the work is in the modules below |
+| `engine.py` | One run per spec entry: waits for this project's builds, boots, loads the save, holds or measures, stops; results in `runs/`. And a batch of runs |
+| `measure.py` | What a run does once the save is loaded: settles 3 s, walks with turns at walls, stands, takes and scores the pictures |
+| `drive_sloperina.py`, `drive_dbg.py` | The two drivers, one interface (`seq(steps)`): sloperinaGZ remote-control scripts, and the debug server's `input_sequence` ("Input") |
+| `roots.py`, `saves.py`, `link.py`, `frameclock.py` | Data roots and the play root; the save library; Link's object, position and route walking; the frame hook's client |
 | `harness.py run` | `./harness.py run A.json B.json …`: several spec files back to back. It takes the emulator lock itself, once per spec file, so another session can have the emulator between two files; `touch PAUSE` makes every taker of the lock wait (outside the lock) to leave the emulator to other work |
 | `lock.py` | The emulator lock and its lease (`./harness.py lock status`, `lock run -- COMMAND`, `lock renew`, `lock break --reason WHY`): see "The lock" below |
 | `config.json` | Defaults: which save to load (`save`: a name in the save library, `save_library`), where the game's saves are (`save_dir`), the session name in the window title |
@@ -74,12 +78,27 @@ cache and MoltenVK").
 
 ## Input
 
-A held game is driven by its clients, usually with sloperinaGZ's remote-control scripts (`harness.py do`, timed on
-the game's frame counter; "The held game"). Inside a run, `harness.py` itself drives the game only through Lichii's debug server (`EDEN_NX2_DEBUG_SERVER`, set by the harness): menu
-presses and the walk are `input_sequence` calls, which add their buttons and sticks to player 1's (or the
-handheld controller's) state by presented frame (`src/core/debugger/nx2_debug_tools.cpp`, `RunInput`, and
-`EmulatedController::GetNpadButtons`). No controller server, binding or window focus is needed, and none is
-started. Runs with `"server": false` are refused.
+Two drivers press the buttons, with the same steps (`[{"buttons": ["A"], "frames": 4}, {"left_stick": [0, 1],
+"frames": 30}, …]`):
+
+- **`drive_sloperina.py`**: sloperinaGZ's remote control. The steps go as one script (`input A for 4`, `wait 4`,
+  …), which the plugin applies on the game's own frame counter, from the game's first frames (the title screen
+  and the Load list included). A script takes a few frames to arrive, so a walk made of several scripts keeps the
+  stick held between them and is counted in presented frames.
+- **`drive_dbg.py`**: Lichii's debug server (`EDEN_NX2_DEBUG_SERVER`, set by the harness). `input_sequence` adds
+  the buttons and sticks to player 1's (or the handheld controller's) state by presented frame
+  (`src/core/debugger/nx2_debug_tools.cpp`, `RunInput`, and `EmulatedController::GetNpadButtons`). Presses meant
+  for the practice tool's own binds (`variants`, `flicker`) always go this way: script input does not work them.
+
+A spec's `"driver"` names one. Without it, a run that is not measured (`play`, `hold`, `check`, `each`, profile
+`load`) uses sloperina when the data root has the plugin and its `remote.py` can be found, else the debug server;
+a measured run (profile `measure`) uses the debug server. Four alternating pairs on the pinned build (2026-11-29,
+600-frame phases, run ab-20261129-145952, local run data, not tracked) put the walk's p50 at 18.12 ms through the
+debug server and 18.40 ms under scripts (+0.28 ms, three pairs of four, 90 % interval -0.03 to +0.60 ms); p95, p99
+and the stand did not differ. Every measurement in this repository was driven through the debug server.
+
+Game state is read from memory through the debug server with either driver. No controller server, binding or
+window focus is needed, and none is started. Runs with `"server": false` are refused.
 
 ## The save
 
@@ -221,6 +240,7 @@ data root, see below), `jsdbg` (`attach` / `arm`, see below), `flicker`, `captur
   retry"` after a crash; a client that sees either change is driving a new game). If Lichii dies while held, a file
   of the same name ending in `.died` appears at once, with the pid, how long it was held and the newest Lichii
   crash report.
+- `driver`: `"sloperina"` or `"dbg"` ("Input").
 - `tool`: lines for sloperinaGZ's `settings.ini` for this run only, such as `{"remote_control": 1}`; the owner's
   file comes back afterwards.
 - `plugin`: the folder of the sloperinaGZ build the held game runs (its `remote.py` is the client scripts use).

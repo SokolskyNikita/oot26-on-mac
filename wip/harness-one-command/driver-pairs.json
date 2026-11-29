@@ -1,0 +1,65 @@
+[
+ {
+  "label": "warmup",
+  "desc": "Driver pairs: warm-up boot, nothing compared",
+  "app": "${REPO}/build/app/lichii.app",
+  "phase_frames": 300,
+  "driver": "dbg"
+ },
+ {
+  "label": "dbg-1",
+  "desc": "Driver pairs 1/4: walk and menus through the debug server (control)",
+  "app": "${REPO}/build/app/lichii.app",
+  "phase_frames": 600,
+  "driver": "dbg"
+ },
+ {
+  "label": "slop-1",
+  "desc": "Driver pairs 1/4: walk and menus by sloperinaGZ remote-control scripts",
+  "app": "${REPO}/build/app/lichii.app",
+  "phase_frames": 600,
+  "driver": "sloperina"
+ },
+ {
+  "label": "dbg-2",
+  "desc": "Driver pairs 2/4: walk and menus through the debug server (control)",
+  "app": "${REPO}/build/app/lichii.app",
+  "phase_frames": 600,
+  "driver": "dbg"
+ },
+ {
+  "label": "slop-2",
+  "desc": "Driver pairs 2/4: walk and menus by sloperinaGZ remote-control scripts",
+  "app": "${REPO}/build/app/lichii.app",
+  "phase_frames": 600,
+  "driver": "sloperina"
+ },
+ {
+  "label": "dbg-3",
+  "desc": "Driver pairs 3/4: walk and menus through the debug server (control)",
+  "app": "${REPO}/build/app/lichii.app",
+  "phase_frames": 600,
+  "driver": "dbg"
+ },
+ {
+  "label": "slop-3",
+  "desc": "Driver pairs 3/4: walk and menus by sloperinaGZ remote-control scripts",
+  "app": "${REPO}/build/app/lichii.app",
+  "phase_frames": 600,
+  "driver": "sloperina"
+ },
+ {
+  "label": "dbg-4",
+  "desc": "Driver pairs 4/4: walk and menus through the debug server (control)",
+  "app": "${REPO}/build/app/lichii.app",
+  "phase_frames": 600,
+  "driver": "dbg"
+ },
+ {
+  "label": "slop-4",
+  "desc": "Driver pairs 4/4: walk and menus by sloperinaGZ remote-control scripts",
+  "app": "${REPO}/build/app/lichii.app",
+  "phase_frames": 600,
+  "driver": "sloperina"
+ }
+]

@@ -1,14 +1,15 @@
 # harness-one-command: what is left
 
-`tools/harness/harness.py` is the one command for the emulator (its README, "The held game"). Still to do:
+`tools/harness/harness.py` is the one command for the emulator (its README, "The held game" and "Input"). Still
+to do:
 
-- Split the run itself out of `harness.py`: boot, load, hold and stop into `session.py`; the timed phases and
-  picture scoring into `measure.py`.
-- Two driver files with one interface, `drive_sloperina.py` (remote-control scripts, the default where the plugin
-  is installed) and `drive_dbg.py` (the debug server's `input_sequence`). Inside a run all driving is still the
-  debug server's.
 - `play` has not been run with a controller since the change.
-- The two driver files exist (`drive_dbg.py`, `drive_sloperina.py`) and are not used by a run yet.
+- Whether scripts really cost the walk 0.28 ms of p50, and why. `driver-pairs.json` is the comparison that found
+  it (run ab-20261129-145952, local run data, not tracked): debug server 17.93, 18.11, 18.16, 18.27 ms against
+  scripts 18.38, 18.00, 18.57, 18.66 ms; p95, p99 and the stand the same; the walks 620 and 612 frames, 41.9 and
+  40.4 m. One of the debug-server boots (`dbg-3`) had the canopy shards of KNOWN-ISSUES KI-29. Until that is
+  settled a measured run defaults to the debug server (`engine.pick_driver`). `drivers.json` is the first single
+  comparison, made before the script driver held the stick between the walk's chunks (its walk was 34 m).
 
 `remote-cost.json` measures sloperinaGZ's remote control on the pinned build, one run each way with 300-frame
 phases (p50, ms):

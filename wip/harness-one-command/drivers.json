@@ -1,0 +1,8 @@
+[
+ {"label": "warmup", "desc": "Driver comparison after the harness split: warm-up boot, nothing compared",
+  "app": "${REPO}/build/app/lichii.app", "phase_frames": 300, "driver": "dbg"},
+ {"label": "drive-dbg", "desc": "Driver comparison: menus and the walk pressed through the debug server (control)",
+  "app": "${REPO}/build/app/lichii.app", "phase_frames": 600, "driver": "dbg"},
+ {"label": "drive-sloperina", "desc": "Driver comparison: menus and the walk pressed by sloperinaGZ remote-control scripts",
+  "app": "${REPO}/build/app/lichii.app", "phase_frames": 600, "driver": "sloperina"}
+]
