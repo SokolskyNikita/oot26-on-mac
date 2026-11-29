@@ -10,5 +10,5 @@
 - `play` has not been run with a controller since the change.
 
 `remote-cost.json` is the run that measured sloperinaGZ's remote control on the pinned build: walk p50 18.38 ms with
-it on and 18.56 ms off, stand 17.24 and 17.19 ms (run ab-20261129-141655, local run data, not tracked; one run
+it on and 18.56 ms off, stand 17.24 and 17.19 ms (2026-11-29; the run folder was not kept; one run
 each, 300-frame phases).
