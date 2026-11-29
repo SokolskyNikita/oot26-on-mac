@@ -12,7 +12,7 @@ make   copies build/app/lichii.app to build/test-apps/NAME/lichii.app, puts the 
        app has its own and cannot evict the pinned app's shaders. It starts empty, so the app's first boot is cold
        (about 100 s for the pinned pipeline file); copying the pinned app's cache in does not help, Metal compiles
        everything again (measured: 2,719 compiles with the copy, 2,724 without). --home also makes the private
-       data root build/test-apps/NAME/home (ab.py --make-home --with-shader-cache). Name both in a spec: "app"
+       data root build/test-apps/NAME/home (harness.py home make --with-shader-cache). Name both in a spec: "app"
        and "home".
 ensure makes NAME as a plain copy of the pinned app when there is none, and makes it again when the pinned app has
        changed since (./build.sh install): for an app that stands for the pinned build under another bundle id,
@@ -224,7 +224,7 @@ def main():
                   "file of a data root is not valid for it, and the first boot will be cold")
         home = APPS / a.name / "home"
         if a.home and not home.exists():
-            subprocess.run([sys.executable, str(HERE / "ab.py"), "--make-home", str(home), "--with-shader-cache"], check=True)
+            subprocess.run([sys.executable, str(HERE / "harness.py"), "home", "make", str(home), "--with-shader-cache"], check=True)
         print(f'in a spec: "app": "{made["app"]}"' + (f', "home": "{home}"' if home.exists() else
               f'  (no data root yet: --home makes {home})'))
     elif a.cmd == "ensure":

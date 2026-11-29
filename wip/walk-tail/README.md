@@ -127,7 +127,7 @@ so only a p99 under about 26 ms is repeated.
 | File | What |
 | --- | --- |
 | `build-test-app.sh` | Links a test app from the pinned build trees without touching them (`build/p99probe/app/lichii.app`, its own bundle id): the pinned app with the experiment patches named in the script, from `patches/experiments/` |
-| `specs/test-app.json`, `specs/test-app-quiet.json` | The test app's runs in a private data root (`python3 tools/harness/ab.py --make-home build/p99probe/home --with-shader-cache`): per-encoder timing of long command buffers, and the per-frame thread report |
+| `specs/test-app.json`, `specs/test-app-quiet.json` | The test app's runs in a private data root (`tools/harness/harness.py home make build/p99probe/home --with-shader-cache`): per-encoder timing of long command buffers, and the per-frame thread report |
 | `specs/follow-ups.json` | The runs that ruled causes out: the sync trace alone, harness calls every 120 frames, the profiler with the texture cache trace, the file-read trace |
 | (screens 1 and 2) | Runs ab-20261119-120851 and ab-20261119-133259; their specs were not kept. The per-frame trace files of the dropped experiments' runs were deleted on 2026-11-19; results, frame times, logs and pictures remain |
 | `specs/shard-hunt.json` | Twenty watched boots looking for the canopy shards of KNOWN-ISSUES KI-29 (run beside `tools/speckcheck/shotwatch.py --on-bad`) |

@@ -18,7 +18,7 @@
 #
 # Output: build/p99probe/app/lichii.app with its own bundle id (its Metal shader cache is its own; the pipeline
 # cache id is the pinned one). Work files: build/p99probe/work/. Run it in a private data root:
-#   python3 tools/harness/ab.py --make-home build/p99probe/home --with-shader-cache
+#   tools/harness/harness.py home make build/p99probe/home --with-shader-cache
 # and name both in a spec ("app", "home"), as wip/walk-tail/specs/test-app.json does.
 set -eu
 REPO=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)

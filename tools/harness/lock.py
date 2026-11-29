@@ -7,7 +7,11 @@ line of defence against losing time to a dead holder, after the check for a dead
 
     lease: 30 minutes by default; 5 to 90 with --lock-minutes, a spec's "lock_minutes" or OOT26_LOCK_MINUTES
 
-Standard library only, so the harness and the lock tool share it.
+Whoever wants the emulator calls run_locked(): it waits while tools/harness/PAUSE exists (another session asked
+for the emulator), takes the lock, runs the command in its own process group and releases the lock. The command
+line is `harness.py lock status | run -- CMD | renew | break --reason WHY`.
+
+Standard library only.
 """
 import datetime as dt
 import json
@@ -15,12 +19,15 @@ import os
 import shutil
 import signal
 import subprocess
+import sys
 import time
 from pathlib import Path
 
 LOCK = Path(os.environ.get("OOT26_LOCK_DIR") or Path.home() / ".local/share/lichii/verify.lock")
 LEASE_DEFAULT_MIN, LEASE_MIN_MIN, LEASE_MAX_MIN = 30, 5, 90
-OWNER_ENV = "OOT26_LOCK_OWNER_PID"     # set for the command that runs under `with-lock`, so it may renew the lease
+PAUSE = Path(__file__).resolve().parent / "PAUSE"   # touch it: takers wait, outside the lock, until it is removed
+WAIT_DEFAULT_S = 7200
+OWNER_ENV = "OOT26_LOCK_OWNER_PID"     # set for the command that runs under run_locked(), so it may renew the lease
 
 
 def lease_minutes(minutes=None):
@@ -243,3 +250,52 @@ def status():
              f"sign of progress)")
     return (f"lock {LOCK}: held by pid {owner['pid']} ({owner.get('label')}) since {owner.get('started')}; {lease}; "
             f"its Lichii: {owner.get('lichii_pid') or 'none recorded'}" + tail, 2 if left is not None and left < 0 else 1)
+
+
+def held_by_us():
+    """True when this process, or the run_locked() it runs under, holds the lock. The environment variable alone
+    is not enough: a stale one must not let a run skip the lock."""
+    return _mine(lock_owner())
+
+
+def wait_pause():
+    """Wait, outside the lock, while the PAUSE file exists."""
+    if PAUSE.exists():
+        print(f"lock: paused, waiting for {PAUSE} to be removed", flush=True)
+        while PAUSE.exists():
+            time.sleep(20)
+
+
+def run_locked(cmd, wait_s=WAIT_DEFAULT_S, minutes=None, label=None):
+    """Run cmd (a list) holding the emulator lock; returns its exit code. The command runs in its own process
+    group with OWNER_ENV set, so it may renew the lease and a taker can stop all of it."""
+    wait_pause()
+    take_lock(label or "locked: " + " ".join(map(str, cmd))[:80], "", wait_s, minutes)
+    proc = None
+
+    def stop(*_):
+        # Asked to stop (Ctrl-C, SIGTERM, or an eviction): pass it on so the command can kill its Lichii and put the
+        # config back, give it 20 s, then kill its process group.
+        if proc and proc.poll() is None:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+                proc.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    pass
+            except (ProcessLookupError, PermissionError):   # already gone (an evictor signals the group too)
+                pass
+        release_lock()
+        sys.exit(143)
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    try:
+        proc = subprocess.Popen([str(c) for c in cmd], start_new_session=True,
+                                env={**os.environ, OWNER_ENV: str(os.getpid())})
+        update_lock(child_pgid=proc.pid)
+        return proc.wait()
+    finally:
+        release_lock()

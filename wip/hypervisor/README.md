@@ -205,15 +205,15 @@ first and look at its pictures (both corruptions had clean logs):
 
 ```bash
 cd tools/harness
-./queue.sh ../../wip/hypervisor/specs/read-path.json      # cost of EDEN_NX2_HVF_INTERPRET_READS (app-hvf-final)
-./queue.sh ../../wip/hypervisor/specs/shards-rate.json    # corruption rate, 3 x 10 boots (app-hvf-final, the pinned app)
-./queue.sh ../../wip/hypervisor/specs/final-tune.json     # the section 3 tuning batch (app-hvfrace-base, app-hvf-final)
-./queue.sh ../../wip/hypervisor/specs/hvfrace.json        # the race, logged and fixed (build-apps.sh's apps)
-./queue.sh ../../wip/hypervisor/specs/hvffast.json        # the speed switches (build-apps.sh's apps)
-./queue.sh ../../wip/hypervisor/specs/wall.json           # bursts at the cave wall (build-apps.sh's apps, app-hvfrace-ltojit)
-./queue.sh ../../wip/hypervisor/specs/kokiri-debug.json   # cave-wall bursts under several switches, on the pinned app
-./queue.sh ../../wip/hypervisor/specs/walk5.json          # 5-minute walks (app-hvf-final-lto, app-hvfrace-ltojit)
-./queue.sh ../../wip/hypervisor/specs/resave.json         # load the forest save and hold; rm wip/hypervisor/local/HOLD to go on
+./harness.py run ../../wip/hypervisor/specs/read-path.json      # cost of EDEN_NX2_HVF_INTERPRET_READS (app-hvf-final)
+./harness.py run ../../wip/hypervisor/specs/shards-rate.json    # corruption rate, 3 x 10 boots (app-hvf-final, the pinned app)
+./harness.py run ../../wip/hypervisor/specs/final-tune.json     # the section 3 tuning batch (app-hvfrace-base, app-hvf-final)
+./harness.py run ../../wip/hypervisor/specs/hvfrace.json        # the race, logged and fixed (build-apps.sh's apps)
+./harness.py run ../../wip/hypervisor/specs/hvffast.json        # the speed switches (build-apps.sh's apps)
+./harness.py run ../../wip/hypervisor/specs/wall.json           # bursts at the cave wall (build-apps.sh's apps, app-hvfrace-ltojit)
+./harness.py run ../../wip/hypervisor/specs/kokiri-debug.json   # cave-wall bursts under several switches, on the pinned app
+./harness.py run ../../wip/hypervisor/specs/walk5.json          # 5-minute walks (app-hvf-final-lto, app-hvfrace-ltojit)
+./harness.py run ../../wip/hypervisor/specs/resave.json         # load the forest save and hold; rm wip/hypervisor/local/HOLD to go on
 ```
 
 `app-hvf-final-lto` needs a ThinLTO build tree (`scripts/build-final.sh build/release-lto hvf-final-lto`), and
@@ -221,14 +221,14 @@ cd tools/harness
 `libMoltenVK.dylib`. `./build.sh` makes neither, so `wall.json`'s last run and `walk5.json` need such a tree
 configured by hand first. `walk5.json` also needs a Gerudo Valley save (`GerudoValley_Child`).
 
-**Harness changes**, merged into `tools/harness/ab.py` on 2026-11-19 and documented in its README:
+**Harness changes**, merged into `tools/harness/harness.py` on 2026-11-19 and documented in its README:
 `build_wait: false` (do not wait for builds), `resave: true` (Plus, R, A, Up, A, B
 right after the load), `hold_file` / `hold_max_s` (hold the game for manual debug-server calls), `walk_shots`
 (screenshot per walk chunk; changes the walk, do not combine with an end burst), `stand_frames`, `at_end` (steps
 from `tools/speckcheck/speckhunt.py`), `leash_m` (turn round when that far from the start, for long walks; never
 run), and for every run a `picture` score in `result.json` plus `on_corrupt` steps that run only on a corrupted
 boot (`on_corrupt` has never triggered; the score rated the two smoke runs of 2026-11-19 clean). Each option is off
-unless a spec sets it. `ab.py` imports `persist` from its own folder and `speckhunt` / `whitecount` from
+unless a spec sets it. `harness.py` imports `persist` from its own folder and `speckhunt` / `whitecount` from
 `tools/speckcheck/` (a newer superset of the copy that was in `97efae6`). `scripts/run-ab.py`, which ran a worktree
 copy of the harness, is gone: the main harness has the options now.
 
@@ -258,8 +258,8 @@ tools it names, `pairdiff.py` and `metal-validation/run_to_spawn.sh`, are not in
 | Specs `final-tune`, `shards-rate`, `read-path`, `walk5` | Transcript (Python heredocs replayed in order) | Complete, final versions |
 | Write-up sections 1-4 | Commit `97efae6` | Complete |
 | Write-up sections 5-6, status line | Transcript (heredoc), replayed onto the commit's file | Complete |
-| `ab.py` options (`build_wait`, `stand_frames`, `at_end`, `walk_shots`, `hold_file`, `resave`) | Commit `97efae6` | Complete |
-| `ab.py` `leash_m`, `picture` score, `on_corrupt`; README text | Transcript, replayed; result identical to the file-history copy of `ab.py` and the harness README | Complete |
+| `harness.py` options (`build_wait`, `stand_frames`, `at_end`, `walk_shots`, `hold_file`, `resave`) | Commit `97efae6` | Complete |
+| `harness.py` `leash_m`, `picture` score, `on_corrupt`; README text | Transcript, replayed; result identical to the file-history copy of `harness.py` and the harness README | Complete |
 | `persist.py` incl. `picture_metrics` | Commit `97efae6` + transcript edit | Complete |
 | Rendering-faults catalogue | Commit `97efae6` + one later transcript edit; identical to the file-history copy | Complete |
 | "Where it stopped" note and the white-specks shader-bundle index | Transcript / commit | Superseded by this README; not copied |

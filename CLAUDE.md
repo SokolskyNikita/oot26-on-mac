@@ -6,19 +6,19 @@ build and what was tried: [TRACKER.md](TRACKER.md). What is wrong with it: [KNOW
 
 ## Running the emulator: the rules
 
-1. **Use the harness, not a hand-rolled launch.** `tools/harness/queue.sh SPEC.json` boots the game, loads a save by
+1. **Use the harness, not a hand-rolled launch.** `tools/harness/harness.py run SPEC.json` boots the game, loads a save by
    name, drives it, measures, scores the picture and restores the config. Read
    [tools/harness/README.md](tools/harness/README.md) before the first run. Write a new spec rather than a new
    launch script.
 2. **One emulator at a time: the lock.** `~/.local/share/lichii/verify.lock` is held by whoever runs Lichii.
-   `queue.sh` takes it. Anything else that starts Lichii runs as `tools/verify/verify.py with-lock -- COMMAND`. Check
-   with `tools/verify/verify.py lock-status` before starting. By default, wait for a held lock: the holder is
+   `harness.py run` takes it. Anything else that starts Lichii runs as `tools/harness/harness.py lock run -- COMMAND`. Check
+   with `tools/harness/harness.py lock status` before starting. By default, wait for a held lock: the holder is
    probably someone's useful run. The lock has a lease (30 minutes from the holder's last sign of progress, 5 to 90
    by choice), and a taker evicts a holder whose lease has run out without being asked.
    **Exceptions happen.** A holder can hang, loop, or have been started by mistake, and waiting out a lease then only
-   loses time. When the evidence says so (`lock-status`, the holder's label and age, a log or window that has not
+   loses time. When the evidence says so (`lock status`, the holder's label and age, a log or window that has not
    moved, an owner that is your own earlier run), evict it with
-   `tools/verify/verify.py break-lock --reason "what you saw"`, which stops it in order and logs the reason, rather
+   `tools/harness/harness.py lock break --reason "what you saw"`, which stops it in order and logs the reason, rather
    than with a bare `kill` or by deleting the lock folder. Say in your report that you did and why. The same
    judgment applies to a Lichii that holds no lock: leave one the owner of the machine is using, stop a leftover
    with `kill -9`.
@@ -50,7 +50,7 @@ A change is a commit on branch `gold` in `build/src/lichii` or `build/src/molten
 date, so `build.sh` reproduces the commit id), a re-export of the patch series, new ids in `versions.lock`, a row in
 `TRACKER.md`, and a comparison against the installed build in the harness with the pictures looked at. A MoltenVK
 change that touches shader translation also needs a new `MOLTENVK_CACHE_ID`. `./build.sh install` is the only way the
-app in `/Applications` changes; it ends with a warm-up boot (`tools/harness/ab.py --warm`), which is also the step to
+app in `/Applications` changes; it ends with a warm-up boot (`tools/harness/harness.py warm`), which is also the step to
 run by hand after a macOS update, so that the cold boot is not a measured one.
 
 ## Where things go

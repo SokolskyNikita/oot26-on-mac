@@ -4,7 +4,7 @@ Write-up: [../../research/mesh-white-specks/README.md](../../research/mesh-white
 
 | File | What |
 | --- | --- |
-| `speckhunt.py` | The steps of the harness's `at_end` spec key (run a spec with `../harness/queue.sh`), done once Link stands at the end of the walk: `burst` (N screenshots, each scored), `call` (a debug-server call), `frames`, `reject_each` (reject shader groups and burst), `watch_written` |
+| `speckhunt.py` | The steps of the harness's `at_end` spec key (run a spec with `../harness/harness.py run`), done once Link stands at the end of the walk: `burst` (N screenshots, each scored), `call` (a debug-server call), `frames`, `reject_each` (reject shader groups and burst), `watch_written` |
 | `whitecount.py` | Speck score: share of pixels with R, G, B ≥ 235 with the HUD masked; a frame counts as speckled above 0.3 %. `python whitecount.py DIR…` scores folders of PNGs |
 | `speck_report.py` | One line per run from `at_end` results |
 | `shotwatch.py OUT_DIR` | Watches a running Lichii for a wrong picture, beside any harness batch (it starts no emulator and takes no lock): asks the frame hook for a window capture ten times a second, scores each (`../harness/persist.py`), keeps only the captures with at least 0.5 % clipped white after presented frame 1,500, and writes a line per capture to `shots.csv`. `--on-bad` takes a bug bundle and a 60-present GPU trace through the debug server the first time ten captures in a row are bad in one boot. A clean Kokiri Forest scene scores 0.0 %; the canopy shards of KNOWN-ISSUES KI-29 score 2.6-2.8 % |

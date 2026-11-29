@@ -1,0 +1,8 @@
+[
+ {"label": "warmup", "desc": "harness.py rename check: warm-up boot of the pinned build, nothing compared",
+  "app": "${REPO}/build/app/lichii.app", "phase_frames": 300},
+ {"label": "remote-on", "desc": "Cost of sloperinaGZ remote control: remote_control=1 (as the real folders have it), 300-frame walk and stand",
+  "app": "${REPO}/build/app/lichii.app", "tool": {"remote_control": 1}},
+ {"label": "remote-off", "desc": "Cost of sloperinaGZ remote control: control, remote_control=0, 300-frame walk and stand",
+  "app": "${REPO}/build/app/lichii.app", "tool": {"remote_control": 0}}
+]

@@ -1,6 +1,6 @@
 #!/bin/sh
 # One interactive Lichii session with the built-in debug server on, held under the emulator lock.
-# Run it as:  ../verify/verify.py with-lock -- ./session.sh [APP]
+# Run it as:  ./harness.py lock run -- ./session.sh [APP]
 # Stop it with:  touch STOP  (in this folder). It kills its own Lichii, then reports config changes.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)

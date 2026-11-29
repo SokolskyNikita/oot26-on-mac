@@ -1,17 +1,34 @@
-#!/usr/bin/env python3
-"""A/B runs of Lichii settings, driven through the built-in debug server.
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["pillow", "numpy"]
+# ///
+"""The harness: boot Lichii, load a save, drive, hold or measure, through the built-in debug server.
 
-    ./queue.sh SPEC.json             (under the emulator lock; or ../verify/verify.py with-lock -- python3 ab.py ...)
-    python3 ab.py SPEC.json [--only LABEL ...]
-    python3 ab.py --make-master [--home DIR] [--force]  # the master config, from qt-config.ini, checked first
-    python3 ab.py --make-home DIR [--with-shader-cache]  # a private Lichii data root, copied from the real one
-    python3 ab.py --print-paths [--home DIR] [SPEC.json] # what a run would read and write (launches nothing)
-    python3 ab.py --plan SPEC.json                       # each run's steps and where they come from (launches nothing)
-    python3 ab.py --warm [--app APP] [HOME ...]          # one warm-up boot of each data root (default: the real
-                                                         # folders), under the emulator lock: after a macOS update
-                                                         # or a new build, so the cold boot is not a measured one
-    python3 ab.py --add-save NAME SLOT_DIR [--spawn X,Y,Z] [--note TEXT] [--force]  # a save into the library
-    python3 ab.py --list-saves                           # the library's saves
+    ./harness.py run SPEC.json ... [--only LABEL ...]    # each spec file under the emulator lock, one after another
+    ./harness.py plan SPEC.json ...                      # each run's steps and where they come from (launches nothing)
+    ./harness.py warm [--app APP] [HOME ...]             # one warm-up boot of each data root (default: the real
+                                                         # folders): after a macOS update or a new build, so the
+                                                         # cold boot is not a measured one
+    ./harness.py saves list                              # the save library
+    ./harness.py saves add NAME SLOT_DIR [--spawn X,Y,Z] [--note TEXT] [--force]
+    ./harness.py home make DIR [--with-shader-cache]     # a private Lichii data root, copied from the real one
+    ./harness.py home master [--home DIR] [--force]      # the master config, from qt-config.ini, checked first
+    ./harness.py paths [--home DIR] [SPEC.json]          # what a run would read and write (launches nothing)
+    ./harness.py lock status | run [--wait S] [--minutes M] -- CMD ... | renew [--minutes M] | break --reason WHY
+
+  one held game (session.py), by default on the play root with sloperinaGZ's remote control on:
+    ./harness.py play [--save NAME] [--pad NAME|FILE]    # for a person: player 1 on a controller (default pro2)
+    ./harness.py hold [--save NAME] [--title TEXT]       # for scripts: run it in the background, then `wait`
+    ./harness.py check [--plugin DIR] [CHECK ...]        # boot, run checks.py's checks, stop: pass or fail
+    ./harness.py each --boots N [--save NAME] -- CMD ... # CMD once per fresh boot, the game held while it runs
+    ./harness.py wait | status | release                 # until a game is held | what is held | end the hold
+    ./harness.py do LINE ...                             # a remote-control script to the held game
+    ./harness.py menu ... | shot ...                     # menu.py and shot.py against the held game
+  all four take --root gold|play|DIR, --app APP, --plugin DIR (a sloperinaGZ build: subsdk9, *.ips, remote.py).
+
+`run`, `warm`, `play`, `hold`, `check` and `each` take the emulator lock themselves (lock.py) and wait for it; under a lock this process already
+holds (`lock run -- ...`), they use that one. Run with uv (the shebang does): the picture checks need pillow and numpy.
 
 SPEC.json is a list of runs: {"label", "cfg": {key: value}, "env": {NAME: VALUE}, "server": true,
 "app": path, "poll_hz": 0, "repeat": 1}. Each run:
@@ -30,6 +47,7 @@ SPEC.json is a list of runs: {"label", "cfg": {key: value}, "env": {NAME: VALUE}
 5. kills its Lichii, restores the config and writes result.json. A Lichii that dies without being told to is
    reported as "killed externally" and the run is retried once.
 """
+import argparse
 import json
 import shutil, os, re, signal, socket, statistics, struct, subprocess, sys, time
 from pathlib import Path
@@ -45,8 +63,8 @@ JSDBG = Path(os.environ.get("OOT26_JSDBG_DIR", REPO.parent / "emulator/debug"))
 HOOK_PORT = 26799
 sys.path.insert(0, str(HERE))
 sys.path.insert(1, str(REPO / "tools/speckcheck"))   # speckhunt, whitecount: at_end, walk_shots, on_corrupt
-sys.path.insert(2, str(REPO / "tools/verify"))       # emulock: the emulator lock and its lease
-import emulock  # noqa: E402
+import lock  # noqa: E402  (the emulator lock and its lease)
+import session  # noqa: E402  (the held game's file)
 import metalcache  # noqa: E402
 import runplan  # noqa: E402
 
@@ -101,14 +119,14 @@ class Home:
             what = f" --home {self.root}" if self.root else ""
             raise SystemExit(f"no master config {self.master}: the harness restores Lichii's config from it before and "
                              f"after every run. Create it (Lichii closed, settings as in config/settings.txt) with: "
-                             f"python3 {HERE / 'ab.py'} --make-master{what}")
+                             f"{HERE / 'harness.py'} home master{what}")
         if not self.root:
             return
         for f in (self.cfg, self.master):
             bad = self.real_paths_in(f)
             if bad:
                 raise SystemExit(f"{f} still names the real Lichii folders, so a run would use them: {bad[:4]}. "
-                                 f"Rewrite them (python3 ab.py --make-home does this) and try again")
+                                 f"Rewrite them (harness.py home make does this) and try again")
         if launching and (Path.cwd() / "user").is_dir():
             raise SystemExit(f"{Path.cwd() / 'user'} exists: Lichii would use it (portable mode) instead of {self.root}")
 
@@ -159,7 +177,7 @@ def tool_settings(home):
     return home.dirs["data"] / "sdmc/sloperinaGZ/settings.ini"
 
 
-def tool_binds_set(home):
+def tool_binds_set(home, extra=None):
     """Write the harness's binds into the practice tool's settings, keeping the owner's file beside it. A copy that
     is already there is from a run that was killed before it could put the file back: that copy is the owner's."""
     f = tool_settings(home)
@@ -170,8 +188,9 @@ def tool_binds_set(home):
         f.write_text(saved.read_text())
     else:
         saved.write_text(f.read_text())
-    lines = [l for l in f.read_text().splitlines() if l.split("=", 1)[0] not in TOOL_BINDS_OFF]
-    f.write_text("\n".join(lines + [f"{k}={v}" for k, v in TOOL_BINDS_OFF.items()]) + "\n")
+    over = {**TOOL_BINDS_OFF, **(extra or {})}           # a spec's "tool": its own settings.ini lines for this run
+    lines = [l for l in f.read_text().splitlines() if l.split("=", 1)[0] not in over]
+    f.write_text("\n".join(lines + [f"{k}={v}" for k, v in over.items()]) + "\n")
 
 
 def tool_binds_restore(home):
@@ -567,7 +586,7 @@ def resolve_save(name):
     raise SystemExit(f"no library save {name!r} in {save_library()} and no save with map {name!r} in {d}. The "
         "saves there, newest first (the Load list's order): " + (", ".join(
         f"{sl.name}={caption_maps(sl / 'caption.sav')}" for sl in slots) or "none") + ". Add a save to the library "
-        f"(python3 {HERE / 'ab.py'} --add-save NAME SLOT_DIR, --list-saves lists them), or set \"save\" (a library "
+        f"({HERE / 'harness.py'} saves add NAME SLOT_DIR; saves list lists them), or set \"save\" (a library "
         "name or a map above), \"expect_spawn\" (where Link stands after loading it, or null) and/or \"save_index\" "
         "(a Load-list position, 0 = newest) in config.json or in the spec")
 
@@ -685,7 +704,7 @@ def _one_run(spec, out, attempt="1/1"):
                          "blind, which is not reliable (2026-11-17)")
     h = run_home(spec); use_home(h); h.check()
     set_cfg(spec.get("cfg", {}))
-    tool_binds_set(h)
+    tool_binds_set(h, spec.get("tool"))
     env = dict(os.environ)
     env.update(h.env())                               # a private data root, when the run has one
     env.update({"MVK_P60_NO_APPNAP": "1", "VERIFY_DIR": str(rd), "VERIFY_PORT": str(HOOK_PORT),
@@ -710,7 +729,7 @@ def _one_run(spec, out, attempt="1/1"):
     with open(rd / "stderr.log", "wb") as err:
         proc = subprocess.Popen([str(app / "Contents/MacOS/lichii"), *spec.get("args", []), str(GAME)], env=env, stdout=err,
                                 stderr=subprocess.STDOUT, start_new_session=True)
-    emulock.set_lock_lichii(proc.pid)   # so that whoever takes the lock over can stop this Lichii
+    lock.set_lock_lichii(proc.pid)   # so that whoever takes the lock over can stop this Lichii
     jsdbg = None
     if spec.get("jsdbg"):
         # Attach only once the guest is held for the debugger: a continue sent before that is lost and the guest
@@ -731,13 +750,13 @@ def _one_run(spec, out, attempt="1/1"):
                                  stderr=subprocess.STDOUT, start_new_session=True)
     killed_by_us = False
     alive = lambda: proc.poll() is None
-    session = CONFIG.get("session_name", "emu-options")
+    session_name = CONFIG.get("session_name", "emu-options")
     desc = (spec.get("desc") or f"Check frame time at the spawn with {spec['label']}")[:120]
     # Every step reported is a sign of progress: it renews the lock's lease (30 minutes, or the spec's "lock_minutes",
     # 5 to 90), so a run that hangs gives the emulator up after that long instead of holding it for ever.
     cold_tag = f" \u00b7 COLD: {cold_note}" if cold_note else ""
-    title = lambda step: (emulock.renew_lock(spec.get("lock_minutes")),
-                          hook(f"title {session} \u00b7 {spec['label']} \u00b7 {attempt} \u00b7 {step}{cold_tag} \u2016 {desc}"))
+    title = lambda step: (lock.renew_lock(spec.get("lock_minutes")),
+                          hook(f"title {session_name} \u00b7 {spec['label']} \u00b7 {attempt} \u00b7 {step}{cold_tag} \u2016 {desc}"))
     mark = lambda name: (res["marks"].__setitem__(name, count()), title(name), tmark(res, name))
     try:
         t0 = time.time(); tmark(res, "start")
@@ -824,27 +843,32 @@ def _one_run(spec, out, attempt="1/1"):
                                  "pos_after": pos(actor)}
                 if not res["resave"]["file_changed"]:
                     raise RuntimeError(f"resave: {cap} did not change")
-            if spec.get("hold_file"):
-                # Right after the load, before Link moves: keep the game running for manual debug-server calls while
-                # this file exists (at most hold_max_s
-                # seconds): prints main's address and Link's object, which dbg.py needs.
-                # The file also names this Lichii and the attempt ("2/3 retry" after a crash), so a client can tell
-                # that the game it drives was restarted; if Lichii dies while held, HOLD.died says so at once.
-                hf = Path(spec["hold_file"]); died = hf.with_name(hf.name + ".died"); died.unlink(missing_ok=True)
-                hf.write_text(json.dumps({"main": hex(dbg.MAIN), "actor": hex(actor), "run": str(rd),
-                                          "lichii_pid": proc.pid, "attempt": attempt}))
-                title("held for manual calls"); print(f"{spec['label']}: held, main {dbg.MAIN:#x}, rm {hf} to go on", flush=True)
+            if spec.get("hold"):
+                # Right after the load, before Link moves: keep the game running for clients while the session file
+                # exists (session.py; at most hold_max_s seconds). The file gives main's address and Link's object,
+                # which dbg.py needs, the SD card folder for sloperinaGZ's remote control, and this Lichii and the
+                # attempt ("2/3 retry" after a crash), so a client can tell that the game it drives was restarted;
+                # if Lichii dies while held, the file beside it ending in .died says so at once.
+                sd = h.dirs["data"] / "sdmc"
+                held = {"main": hex(dbg.MAIN), "actor": hex(actor), "run": str(rd), "lichii_pid": proc.pid,
+                        "attempt": attempt, "label": spec["label"], "home": str(h.root) if h.root else None,
+                        "sd": str(sd) if (sd / "sloperinaGZ").is_dir() else None, "plugin": spec.get("plugin")}
+                session.write(held)
+                same = lambda: (session.read() or {}).get("lichii_pid") == proc.pid
+                title("held"); print(f"{spec['label']}: held, main {dbg.MAIN:#x}; `harness.py release` to go on", flush=True)
                 t_hold = time.time()
-                while hf.exists() and alive() and time.time() - t_hold < float(spec.get("hold_max_s", 900)):
+                while same() and alive() and time.time() - t_hold < float(spec.get("hold_max_s", 900)):
                     time.sleep(1)
                 if not alive() and not killed_by_us:
                     reports = sorted(Path.home().glob("Library/Logs/DiagnosticReports/lichii*.ips"),
                                      key=lambda f: f.stat().st_mtime)
                     report = next((str(f) for f in reversed(reports) if f.stat().st_mtime >= t0 - 5), None)
-                    died.write_text(json.dumps({"lichii_pid": proc.pid, "attempt": attempt, "held_s":
-                                                round(time.time() - t_hold, 1), "crash_report": report}))
+                    session.died({"lichii_pid": proc.pid, "attempt": attempt, "held_s":
+                                  round(time.time() - t_hold, 1), "crash_report": report})
                     print(f"{spec['label']}: Lichii {proc.pid} died while held; crash report {report}", flush=True)
-                elif spec.get("after_hold") == "stop":
+                if same():                            # the time ran out, or Lichii died: the hold is over
+                    session.clear()
+                if alive() and spec.get("after_hold") == "stop":
                     # a manual session: nothing after the hold is wanted (the walk would use a Link that may be gone)
                     raise HoldDone()
         res["load_s"] = round(time.time() - t0, 1); tmark(res, "load_done"); res["t_load_done"] = time.time()
@@ -1088,10 +1112,12 @@ def _one_run(spec, out, attempt="1/1"):
         if server and alive():
             failure_dump(rd, res)
     finally:
-        if alive():
+        if alive():                                   # first of all: nothing below may leave a Lichii running
             killed_by_us = True
             os.killpg(proc.pid, signal.SIGKILL)
         proc.wait()
+        if (session.read() or {}).get("lichii_pid") == proc.pid:    # stopped while held
+            session.clear()
         if jsdbg and jsdbg.poll() is None:
             jsdbg.kill()
         time.sleep(1)
@@ -1283,60 +1309,335 @@ def preflight(spec):
         run_home(s).check(launching=False)
         if library_save(s.get("save", CONFIG["save"])) and s.get("resave"):
             raise SystemExit(f"{s['label']}: \"resave\" with library save {s.get('save', CONFIG['save'])!r}: the next "
-                             "run replaces the save folder, so keep a save with --add-save instead")
+                             "run replaces the save folder, so keep a save with `harness.py saves add` instead")
         if s.get("jsdbg") and not (JSDBG / "jsdbg.py").exists():
             raise SystemExit(f"{s['label']}: \"jsdbg\" needs the lldb logger jsdbg.py, which is in the glitch-research "
                              f"repository, not here; set OOT26_JSDBG_DIR to its folder (looked in {JSDBG}). "
                              "Measurement runs do not need it")
 
 
-def main():
-    # Asked to stop (the lock tool passes SIGTERM on, also when the lock is taken over): leave through the `finally`
+def load_spec(f):
+    """A spec file's runs. "${REPO}" stands for the repository folder, so specs carry no machine-specific paths."""
+    return json.loads(Path(f).read_text().replace("${REPO}", str(REPO)))
+
+
+def parser():
+    p = argparse.ArgumentParser(prog="harness.py", description=__doc__.split("\n\n")[0],
+                                formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split("\n\n")[1])
+    sub = p.add_subparsers(dest="cmd", required=True, metavar="COMMAND")
+    r = sub.add_parser("run", help="run spec files, each under the emulator lock")
+    r.add_argument("specs", nargs="+", type=Path, metavar="SPEC.json")
+    r.add_argument("--only", nargs="+", metavar="LABEL", help="only the runs with these labels")
+    r.add_argument("--lock-wait", type=int, default=lock.WAIT_DEFAULT_S, metavar="S")
+    pl = sub.add_parser("plan", help="each run's steps (launches nothing)")
+    pl.add_argument("specs", nargs="+", type=Path, metavar="SPEC.json")
+    w = sub.add_parser("warm", help="one warm-up boot of each data root, nothing measured")
+    w.add_argument("homes", nargs="*", metavar="HOME", help="data roots (none: the real folders)")
+    w.add_argument("--app")
+    w.add_argument("--lock-wait", type=int, default=lock.WAIT_DEFAULT_S, metavar="S")
+    s = sub.add_parser("saves", help="the save library").add_subparsers(dest="what", required=True)
+    s.add_parser("list")
+    sa = s.add_parser("add")
+    sa.add_argument("name"); sa.add_argument("slot_dir")
+    sa.add_argument("--spawn", metavar="X,Y,Z"); sa.add_argument("--note"); sa.add_argument("--force", action="store_true")
+    h = sub.add_parser("home", help="data roots").add_subparsers(dest="what", required=True)
+    hm = h.add_parser("make"); hm.add_argument("dir"); hm.add_argument("--with-shader-cache", action="store_true")
+    hs = h.add_parser("master"); hs.add_argument("--home"); hs.add_argument("--force", action="store_true")
+    pp = sub.add_parser("paths", help="what a run would read and write (launches nothing)")
+    pp.add_argument("--home"); pp.add_argument("spec", nargs="?", type=Path)
+    def held(name, text, max_s, pad=None):
+        q = sub.add_parser(name, help=text)
+        q.add_argument("--save", help="a save of the library (default: config.json's)")
+        q.add_argument("--title", help="what this game is for, shown in the window title")
+        q.add_argument("--root", default="play", help="gold (the real folders, the pinned app), play (default), or a data root")
+        q.add_argument("--app", help="another Lichii build (.app); it needs its own data root")
+        q.add_argument("--plugin", type=Path, metavar="DIR", help="install this sloperinaGZ build first (not on gold)")
+        q.add_argument("--pad", default=pad, metavar="NAME|FILE", help="bind player 1 to a controller (pads/NAME.json)")
+        q.add_argument("--max-s", type=int, default=max_s, help=f"longest hold in seconds (default {max_s})")
+        q.add_argument("--lock-wait", type=int, default=lock.WAIT_DEFAULT_S, metavar="S")
+        return q
+    held("play", "a game for a person to play, on a controller", 5400, pad="pro2")
+    held("hold", "a game held for scripts", 1500)
+    ck = held("check", "boot, run checks.py's checks, stop", 1500)
+    ck.add_argument("checks", nargs="*", metavar="CHECK")
+    ea = held("each", "a command once per fresh boot", 1500)
+    ea.add_argument("--boots", type=int, required=True)
+    ea.add_argument("command", nargs=argparse.REMAINDER, help="-- CMD ...; it finds the game with session.attach()")
+    wt = sub.add_parser("wait", help="wait until a game is held"); wt.add_argument("--timeout", type=int, default=4500)
+    sub.add_parser("status", help="the held game and the lock")
+    sub.add_parser("release", help="end the hold: the harness stops the game")
+    do = sub.add_parser("do", help="a sloperinaGZ remote-control script to the held game")
+    do.add_argument("lines", nargs="+", metavar="LINE")
+    sub.add_parser("menu", help="menu.py against the held game").add_argument("words", nargs=argparse.REMAINDER)
+    sub.add_parser("shot", help="shot.py against the held game").add_argument("words", nargs=argparse.REMAINDER)
+    lk = sub.add_parser("lock", help="the emulator lock").add_subparsers(dest="what", required=True)
+    lk.add_parser("status", help="exit code 0 free, 1 held, 2 held but stale or past its lease")
+    lr = lk.add_parser("run", help="run any command holding the lock")
+    lr.add_argument("--wait", type=int, default=1800, metavar="S")
+    lr.add_argument("--minutes", type=float, help="lease: minutes without a sign of progress (5 to 90, default 30)")
+    lr.add_argument("command", nargs=argparse.REMAINDER)
+    ln = lk.add_parser("renew", help="push the lease out from now"); ln.add_argument("--minutes", type=float)
+    lb = lk.add_parser("break", help="evict a holder that is stuck or wrong"); lb.add_argument("--reason", required=True)
+    return p
+
+
+def lock_cmd(a):
+    if a.what == "run":
+        cmd = a.command[1:] if a.command[:1] == ["--"] else a.command
+        if not cmd:
+            raise SystemExit("lock run: no command")
+        return lock.run_locked(cmd, a.wait, a.minutes)
+    if a.what == "renew":
+        ok = lock.renew_lock(a.minutes, every_s=0)
+        print(lock.status()[0] if ok else "lock renew: this process does not hold the lock")
+        return 0 if ok else 1
+    if a.what == "break":
+        lock.break_lock(a.reason)
+    line, code = lock.status()
+    print(line)
+    return 0 if a.what == "break" else code
+
+
+def under_lock(argv, wait_s, label, minutes=None):
+    """This command again, holding the emulator lock; the exit code of that run."""
+    return lock.run_locked([sys.executable, str(Path(__file__).resolve()), *argv], wait_s, minutes, label)
+
+
+# ------------------------------------------------------------------------------------------------ the held game
+PLAY_HOME = Path(os.environ.get("OOT26_PLAY_HOME") or Path.home() / ".local/share/oot26-play/home").expanduser()
+PLAY_APP = "play"           # the pinned app under its own bundle id, so the play root's shaders have their own Metal cache
+TOOL_DIR = "load/0400486024DEC000/sloperinaGZ/exefs"
+BOOT_MAX_S = 4500
+
+
+def say(text):
+    print(f"[{time.strftime('%H:%M:%S')}] {text}", flush=True)
+
+
+def prepare_play(plugin):
+    """With the emulator lock held: the play root (made from the real folders the first time), its saves refreshed
+    from the real ones, the plugin build installed when one is named, and the app it boots. Returns that app."""
+    if not PLAY_HOME.exists():
+        say(f"making the play root {PLAY_HOME}")
+        make_home(PLAY_HOME, with_shader_cache=True)
+    h = Home(PLAY_HOME)
+    tool = h.dirs["data"] / TOOL_DIR
+    if not (tool / "subsdk9").exists() or not tool_settings(h).exists():
+        raise SystemExit(f"the play root has no sloperinaGZ ({tool}): is it installed in the real folders?")
+    real, private = Home().save_dir(), h.save_dir()
+    shutil.rmtree(private, ignore_errors=True)         # account.sav, option.sav; the run then puts its save in
+    shutil.copytree(real, private, copy_function=shutil.copy2)
+    if plugin:
+        install_plugin(h, plugin)
+    remote = tool_settings(h).parent / "remote"
+    shutil.rmtree(remote, ignore_errors=True); remote.mkdir()
+    import test_app
+    app, what = test_app.ensure(PLAY_APP)
+    if what != "kept":
+        say(f"the app the play root runs on was {what}: {app}")
+    return app
+
+
+def install_plugin(h, plugin):
+    tool = h.dirs["data"] / TOOL_DIR
+    if not (plugin / "subsdk9").exists():
+        raise SystemExit(f"--plugin {plugin}: no subsdk9 in it")
+    shutil.copy2(plugin / "subsdk9", tool / "subsdk9")
+    for ips in tool.glob("*.ips"):                     # the build's own patches: it refuses a mismatched one
+        ips.unlink()
+    for ips in plugin.glob("*.ips"):
+        shutil.copy2(ips, tool / ips.name)
+    note = plugin / "subsdk9.txt"
+    say("plugin: " + (note.read_text().splitlines()[0] if note.exists() else str(plugin / "subsdk9")))
+
+
+def pad_file(name):
+    f = Path(name).expanduser() if name.endswith(".json") else HERE / "pads" / f"{name}.json"
+    if not f.exists():
+        raise SystemExit(f"--pad {name}: no {f} (there are: {', '.join(sorted(x.stem for x in (HERE / 'pads').glob('*.json')))})")
+    return json.loads(f.read_text())
+
+
+def held_spec(a, app, home):
+    """The one run of play / hold / check / each: boot, load, hold until released, stop. Nothing is measured."""
+    what = {"play": "played by hand", "hold": "held for scripts", "each": f"{getattr(a, 'boots', 1)} boots of: "
+            + " ".join(getattr(a, "command", [])[:6]), "check": "checks: " + (", ".join(getattr(a, "checks", []))
+                                                                               or "the standard ones")}[a.cmd]
+    s = {"label": a.cmd, "desc": f"{a.title or what}", "profile": "load", "hold": True, "after_hold": "stop",
+         "hold_max_s": a.max_s, "lock_minutes": 90 if a.cmd == "play" else 45, "settle_s": 0, "build_wait": False}
+    if home:
+        s["home"] = str(home)
+    if app:
+        s["app"] = str(app)
+    if a.save:
+        s["save"] = a.save
+    if a.plugin:
+        s["plugin"] = str(a.plugin.resolve())
+    if (Home(home).dirs["data"] / "sdmc/sloperinaGZ").is_dir():
+        s["tool"] = {"remote_control": 1}              # scripts reach the game; the owner's settings come back after
+    if a.pad:                                          # a hand on the stick can walk Link off the spawn point first
+        pad = pad_file(a.pad)
+        s.update(env=pad.get("env", {}), cfg=pad.get("cfg", {}), expect_spawn=None)
+    if a.cmd == "each":
+        s["repeat"] = a.boots
+    return s
+
+
+def held_cmd(a, argv):
+    """play, hold, check, each: one spec with a hold, and a client beside it that uses the held game."""
+    import threading
+    if a.cmd == "check":
+        import checks
+        unknown = [n for n in a.checks if n not in checks.BY_NAME]
+        if unknown:
+            raise SystemExit(f"no such check: {unknown}; there are {list(checks.BY_NAME)}")
+    command = a.command[1:] if getattr(a, "command", [])[:1] == ["--"] else getattr(a, "command", [])
+    if a.cmd == "each" and not command:
+        raise SystemExit("each: no command (each --boots N -- CMD ...)")
+    gold = a.root == "gold"
+    if gold and (a.plugin or a.app):
+        raise SystemExit("--root gold is the pinned app with the installed plugin: no --app or --plugin there (rule 5)")
+    if a.pad:
+        pad_file(a.pad)
+    if not lock.held_by_us():                          # everything below changes shared folders: under the lock
+        return under_lock(argv, a.lock_wait, f"harness {a.cmd}", 90 if a.cmd == "play" else 45)
+    home = None if gold else PLAY_HOME if a.root == "play" else Path(a.root).expanduser().resolve()
+    app = a.app
+    if a.root == "play":
+        made = prepare_play(a.plugin)
+        app = app or made
+    elif a.plugin:
+        install_plugin(Home(home), a.plugin)
+    spec = held_spec(a, app, home)
+    say(f"data root: {home or 'the real folders'}; app: {app or DEFAULT_APP}")
+    done, code = threading.Event(), [0]
+
+    def client():
+        prev = None
+        for boot in range(getattr(a, "boots", 1)):
+            s = session.wait(BOOT_MAX_S, alive=lambda: not done.is_set(), newer_than=prev)
+            if not s:
+                return
+            prev = s.key
+            if a.cmd in ("play", "hold"):
+                say(f"in game: held for up to {a.max_s} s. `harness.py release` ends it; `harness.py do LINE ...` "
+                    f"sends a script; Link is at {s.pos()}")
+                return
+            try:
+                if a.cmd == "check":
+                    code[0] = checks.main(a.checks)
+                    shot = s.run / "check-end.png"
+                    shot.write_bytes(__import__("base64").b64decode(s.call("screenshot", height=720)["png_base64"]))
+                    import persist
+                    picture = persist.picture_metrics(shot)
+                    say(f"end picture {shot}: {picture}")
+                    code[0] = code[0] or int(bool(picture.get("corrupt")))
+                    s.do("input off", "run", check=False)
+                else:
+                    rc = subprocess.call(command, env={**os.environ, "OOT26_BOOT": str(boot + 1)})
+                    say(f"boot {boot + 1}/{a.boots}: {' '.join(command)[:60]} exited {rc}")
+                    code[0] = code[0] or rc
+            except Exception as e:  # noqa: BLE001  (the game must be released whatever the client did)
+                say(f"FAIL: {type(e).__name__}: {e}"); code[0] = 1
+            finally:
+                s.release()
+
+    th = threading.Thread(target=client, daemon=True); th.start()
+    results = run_batch([spec], None)
+    done.set(); th.join(timeout=30)
+    bad = [r["outcome"] for r in results if not r["outcome"].startswith("completed")]
+    for r in results:
+        if r.get("cold"):
+            say(f"the boot was COLD ({'; '.join(r.get('cold_reasons') or [])}): {r.get('boot_s')} s to the title screen")
+    if a.cmd in ("check", "each"):
+        say("PASS" if not bad and not code[0] else f"FAIL{': ' + '; '.join(bad) if bad else ''}")
+    return 1 if bad or code[0] else 0
+
+
+def session_cmd(a):
+    """wait, status, release, do, menu, shot: clients of the held game. None of them needs the lock."""
+    if a.cmd == "status":
+        info = session.read()
+        print(json.dumps(info, indent=1) if info else f"no held game ({session.FILE})")
+        print(lock.status()[0])
+        return 0 if info else 1
+    if a.cmd == "wait":
+        s = session.wait(a.timeout)
+        print(json.dumps(s.info) if s else f"no game was held within {a.timeout} s")
+        return 0 if s else 1
+    if a.cmd == "menu":
+        import menu
+        return menu.main(a.words) or 0
+    if a.cmd == "shot":
+        import shot
+        return shot.main(a.words) or 0
+    s = session.attach()
+    if a.cmd == "release":
+        s.release()
+        print(f"released {s.info.get('label')} (run {s.run}); the harness stops the game")
+        return 0
+    texts = s.do(*a.lines, check=False)
+    print("\n".join(texts))
+    return int(any(re.match(r"\d+ err ", x) for x in texts))
+
+
+def main(argv=None):
+    # Asked to stop (the lock passes SIGTERM on, also when the lock is taken over): leave through the `finally`
     # blocks, which kill this run's Lichii and put the config back.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
-    argv = sys.argv[1:]
-    opt = lambda name: argv[argv.index(name) + 1] if name in argv else None
-    if "--make-master" in argv:
-        return make_master(Home(opt("--home") or os.environ.get("OOT26_LICHII_HOME")), force="--force" in argv)
-    if "--make-home" in argv:
-        return make_home(opt("--make-home"), with_shader_cache="--with-shader-cache" in argv)
-    if "--add-save" in argv:
-        i = argv.index("--add-save")
-        if len(argv) < i + 3:
-            raise SystemExit("usage: ab.py --add-save NAME SLOT_DIR [--spawn X,Y,Z] [--note TEXT] [--force]")
-        sp = opt("--spawn")
-        return add_save(argv[i + 1], argv[i + 2], [float(v) for v in sp.split(",")] if sp else None, opt("--note"),
-                        "--force" in argv)
-    if "--list-saves" in argv:
-        return list_saves()
-    # "${REPO}" in a spec stands for the repository folder, so specs carry no machine-specific paths
-    load = lambda f: json.loads(Path(f).read_text().replace("${REPO}", str(REPO)))
-    if "--print-paths" in argv:
-        files = [a for a in argv if a.endswith(".json")]
-        return print_paths(Home(opt("--home") or os.environ.get("OOT26_LICHII_HOME")), load(files[0]) if files else None)
-    if "--plan" in argv:
-        files = [a for a in argv if a.endswith(".json")]
-        if not files:
-            raise SystemExit("usage: ab.py --plan SPEC.json")
-        for s in load(files[0]):
-            print(runplan.text(s, CONFIG))
-            for e in runplan.check(s):
-                print(f"  REFUSED: {e}")
-        return
-    if "--warm" in argv:
-        return warm(argv)
-    run_batch(load(argv[0]), sys.argv[sys.argv.index("--only") + 1:] if "--only" in sys.argv else None)
+    argv = sys.argv[1:] if argv is None else argv
+    a = parser().parse_args(argv)
+    if a.cmd == "lock":
+        return lock_cmd(a)
+    if a.cmd in ("wait", "status", "release", "do", "menu", "shot"):
+        return session_cmd(a)
+    if a.cmd == "saves":
+        if a.what == "list":
+            return list_saves()
+        return add_save(a.name, a.slot_dir, [float(v) for v in a.spawn.split(",")] if a.spawn else None, a.note, a.force)
+    if a.cmd == "home":
+        if a.what == "make":
+            return make_home(a.dir, with_shader_cache=a.with_shader_cache)
+        return make_master(Home(a.home or os.environ.get("OOT26_LICHII_HOME")), force=a.force)
+    if a.cmd == "paths":
+        return print_paths(Home(a.home or os.environ.get("OOT26_LICHII_HOME")), load_spec(a.spec) if a.spec else None)
+    if a.cmd == "plan":
+        for f in a.specs:
+            for s in load_spec(f):
+                print(runplan.text(s, CONFIG))
+                for e in runplan.check(s):
+                    print(f"  REFUSED: {e}")
+        return 0
+    try:                                              # the picture checks; without them a run would score nothing
+        import numpy, PIL  # noqa: F401
+    except ImportError:
+        os.execvp("uv", ["uv", "run", "--quiet", "--script", str(Path(__file__).resolve()), *argv])
+    if a.cmd in ("play", "hold", "check", "each"):
+        return held_cmd(a, argv)
+    if a.cmd == "warm":
+        if not lock.held_by_us():
+            return under_lock(argv, a.lock_wait, "harness warm")
+        return warm(a.homes, a.app)
+    # run: the lock is taken per spec file, so another session can have the emulator between two of them
+    only = a.only or None
+    if lock.held_by_us():
+        for f in a.specs:
+            run_batch(load_spec(f), only)
+        return 0
+    for f in a.specs:
+        load_spec(f)                                  # a spec that does not parse fails before anything boots
+    code = 0
+    for f in a.specs:
+        print(f"=== {f} {time.strftime('%H:%M:%S')}", flush=True)
+        rc = under_lock(["run", str(f)] + (["--only", *only] if only else []), a.lock_wait, f"harness run {f.name}")
+        code = code or rc
+    print(f"=== done {time.strftime('%H:%M:%S')}", flush=True)
+    return code
 
 
-def warm(argv):
-    """--warm [--app APP] [HOME ...]: one boot-only run of each data root (none named: the real folders), so its
-    shader caches are built outside any measurement. Takes the emulator lock itself."""
-    if not os.environ.get(emulock.OWNER_ENV):         # not under the lock yet: run again under it
-        return sys.exit(subprocess.call(
-            [sys.executable, str(REPO / "tools/verify/verify.py"), "with-lock", "--lock-wait", "7200", "--",
-             sys.executable, str(Path(__file__).resolve()), *argv]))
-    app = argv[argv.index("--app") + 1] if "--app" in argv else None
-    homes = [a for i, a in enumerate(argv) if not a.startswith("--") and (i == 0 or argv[i - 1] != "--app")]
+def warm(homes, app=None):
+    """One boot-only run of each data root (none named: the real folders), so its shader caches are built outside
+    any measurement. Called with the emulator lock held."""
     spec = []
     for home in homes or [None]:
         s = {"label": "warm-" + (Path(home).resolve().name if home else "real-folders"), "profile": "boot",
@@ -1354,6 +1655,7 @@ def warm(argv):
     if again:
         print("booting again: " + ", ".join(s["label"] for s in again) + " (the first boot built no pipelines)", flush=True)
         run_batch(again, None)
+    return 0
 
 
 def run_batch(spec, only):
@@ -1403,4 +1705,4 @@ def run_batch(spec, only):
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

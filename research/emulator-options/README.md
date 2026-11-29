@@ -17,10 +17,10 @@ phases: standing at the Kokiri Forest spawn ("stand"), a fixed scripted walk ("w
 ("stand2"), written stand / walk / stand2. Run-to-run noise is about ±0.5–1 ms, so smaller differences are not
 results.
 
-## The harness (`tools/harness/ab.py`)
+## The harness (`tools/harness/harness.py`)
 
-From `tools/harness`: `../verify/verify.py with-lock -- uv run -q --with pillow --with numpy python ab.py SPEC.json`,
-or several spec files back to back with `./queue.sh A.json B.json …` (log in `runs/queue.log`). A spec is a list of
+From `tools/harness`: `./harness.py run SPEC.json`,
+or several spec files back to back with `./harness.py run A.json B.json …`. A spec is a list of
 runs: `label`, `desc` (shown in the window title), `cfg` (qt-config keys), `env`, `app`, `repeat`, `phase_frames`
 (default 300), `variants` (live switches in one boot), `server_calls`, `jsdbg` (`attach`/`arm`).
 
@@ -50,9 +50,9 @@ runs: `label`, `desc` (shown in the window title), `cfg` (qt-config keys), `env`
 - **Window title** (main window only): `Lichii | <build> ‖ <session> · <run> · <attempt> · <step> ‖ <description>`,
   where `<session>` is the name set in `config.json`.
 - Menus take ~2 s; launch to measuring ~40 s.
-- Queue several spec files in **one** `queue.sh` call: separate waiters that wait for "no queue.sh running" match
+- Queue several spec files in **one** `harness.py run` call: separate waiters that watch for the run before to end match
   their own command lines and wait forever.
-- Runs wait for builds of the project's trees (`wait_for_builds` in `ab.py`): builds first, measurements after.
+- Runs wait for builds of the project's trees (`wait_for_builds` in `harness.py`): builds first, measurements after.
 
 ## Results
 

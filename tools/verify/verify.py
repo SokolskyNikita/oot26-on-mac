@@ -8,9 +8,7 @@
     ./verify.py run APP LABEL [ENV=VALUE ...] [--out DIR] [--lock-wait SECONDS]
     ./verify.py compare REF_RUN CAND_RUN [--tile T] [--frac F]
     ./verify.py analyze RUN                         # redo result.json from a run's files
-    ./verify.py with-lock [--lock-wait S] [--lock-minutes M] -- CMD... # run any command (e.g. measure.sh) holding the emulator lock
-    ./verify.py lock-status                         # exit code 0 free, 1 held, 2 held but stale or past its lease
-    ./verify.py break-lock --reason "why"           # evict a holder that is stuck or wrong
+    (the emulator lock's commands are ../harness/harness.py lock status | run -- CMD | renew | break)
     ./verify.py build-hook                          # build the frame hook (also done by run, and by the harness)
 
 APP is a .app bundle (e.g. /Applications/lichii.app or build/app/lichii.app). See README.md.
@@ -85,8 +83,10 @@ FRAC_THRESHOLD = 0.10                          # fail a shot when more than this
 
 
 # --------------------------------------------------------------------------------------------------------- lock
-# The lock lives in emulock.py (shared with the harness): one emulator at a time, with a lease that the holder renews.
-from emulock import (LOCK, OWNER_ENV, break_lock, lease_minutes, lichii_pids, lock_owner, pid_alive,  # noqa: E402,F401
+# The lock lives in ../harness/lock.py: one emulator at a time, with a lease that the holder renews. Its command
+# line is `harness.py lock ...`.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "harness"))
+from lock import (LOCK, OWNER_ENV, break_lock, lease_minutes, lichii_pids, lock_owner, pid_alive,  # noqa: E402,F401
                      release_lock, renew_lock, set_lock_lichii, status as lock_status, take_lock, update_lock)
 
 
@@ -665,42 +665,6 @@ def cmd_compare(a):
     return 1 if worse else (2 if review else 0)
 
 
-# ---------------------------------------------------------------------------------------------------- with-lock
-def cmd_with_lock(a):
-    cmd = a.cmd[1:] if a.cmd and a.cmd[0] == "--" else a.cmd
-    if not cmd:
-        raise SystemExit("with-lock: no command")
-    take_lock("with-lock: " + " ".join(cmd)[:80], "", a.lock_wait, a.lock_minutes)
-    proc = None
-
-    def stop(*_):
-        # Asked to stop (Ctrl-C, SIGTERM, or an eviction): pass it on so the command can kill its Lichii and put the
-        # config back, give it 20 s, then kill its process group.
-        if proc and proc.poll() is None:
-            try:
-                os.killpg(proc.pid, signal.SIGTERM)
-                proc.wait(timeout=20)
-            except subprocess.TimeoutExpired:
-                try:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                except (ProcessLookupError, PermissionError):
-                    pass
-            except (ProcessLookupError, PermissionError):   # already gone (an evictor signals the group too)
-                pass
-        release_lock()
-        sys.exit(143)
-
-    signal.signal(signal.SIGTERM, stop)
-    signal.signal(signal.SIGINT, stop)
-    try:
-        # Its own process group, so the whole command can be stopped; it may renew the lease (emulock.renew_lock).
-        proc = subprocess.Popen(cmd, start_new_session=True, env={**os.environ, OWNER_ENV: str(os.getpid())})
-        update_lock(child_pgid=proc.pid)
-        return proc.wait()
-    finally:
-        release_lock()
-
-
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd_name", required=True)
@@ -719,17 +683,6 @@ def main():
     c.add_argument("--slower", type=float, default=0.10, help="median slowdown counted as worse (0.10 = 10%%)")
     an = sub.add_parser("analyze")
     an.add_argument("run")
-    w = sub.add_parser("with-lock")
-    w.add_argument("--lock-wait", type=int, default=1800)
-    w.add_argument("--lock-minutes", type=float, default=None,
-                   help="lease: minutes without a sign of progress after which the lock may be taken over "
-                        "(default 30, or OOT26_LOCK_MINUTES; 5 to 90)")
-    w.add_argument("cmd", nargs=argparse.REMAINDER)
-    sub.add_parser("lock-status")
-    rn = sub.add_parser("renew-lock", help="push the lease out from now (for the command running under with-lock)")
-    rn.add_argument("--lock-minutes", type=float, default=None)
-    bl = sub.add_parser("break-lock", help="evict the holder now: for a holder that is stuck or wrong")
-    bl.add_argument("--reason", required=True, help="why; written to the log beside the lock")
     sub.add_parser("build-hook")
     a = p.parse_args()
     if a.cmd_name == "run":
@@ -740,24 +693,11 @@ def main():
         r = analyze(a.run)
         print_result(r)
         return 0
-    if a.cmd_name == "with-lock":
-        return cmd_with_lock(a)
     if a.cmd_name == "build-hook":
         build_hook()
         print(HOOK_LIB)
         return 0
-    if a.cmd_name == "renew-lock":
-        ok = renew_lock(a.lock_minutes, every_s=0)
-        print(lock_status()[0] if ok else "renew-lock: this process does not hold the lock")
-        return 0 if ok else 1
-    if a.cmd_name == "break-lock":
-        break_lock(a.reason)
-        print(lock_status()[0])
-        return 0
-    line, code = lock_status()
-    print(line)
-    return code
-
+    raise SystemExit(f"unknown command {a.cmd_name}")
 
 if __name__ == "__main__":
     sys.exit(main())

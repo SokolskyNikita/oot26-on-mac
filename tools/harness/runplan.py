@@ -10,7 +10,7 @@ A spec entry names a profile, and the profile decides the steps:
 plan() lists the steps in order, each with where it comes from: the spec, the profile, config.json, or the
 harness's default. Steps the spec did not ask for are the ones to read: config.json adds checks to every run of
 its save. check() refuses a key the harness does not know (a misspelt key would be ignored without a word) and a
-key the profile has no step for. Nothing here launches anything; ab.py calls it, and so does tests/test_runplan.py.
+key the profile has no step for. Nothing here launches anything; harness.py calls it, and so does tests/test_runplan.py.
 """
 import difflib
 
@@ -18,9 +18,9 @@ PROFILES = ("measure", "load", "boot")
 
 # Every key a spec entry may carry.
 EVERY_RUN = {"label", "desc", "profile", "app", "args", "cfg", "env", "home", "server", "repeat", "build_wait",
-             "lock_minutes", "cold_metal_cache"}
+             "lock_minutes", "cold_metal_cache", "tool"}
 AFTER_LOAD = {"save", "expect_spawn", "save_index", "resave", "settle_s", "jsdbg", "server_calls", "capture",
-              "flicker", "hold_file", "hold_max_s", "after_hold", "end_white_max", "cube_check",
+              "flicker", "hold", "plugin", "hold_max_s", "after_hold", "end_white_max", "cube_check",
               "keep_cube_captures", "on_corrupt"}
 MEASURED = {"phase_frames", "stand_frames", "stand_first", "walk", "walk_shots", "bounce_chunk", "bounce_min_m",
             "leash_m", "turn_frames", "poll_hz", "variants", "at_end", "waypoints", "waypoint_start",
@@ -75,8 +75,8 @@ def plan(spec, config):
     add(f"load save {save}", ssrc)
     if spec.get("resave"):
         add("save again", "spec")
-    if spec.get("hold_file"):
-        add(f"hold for up to {spec.get('hold_max_s', '?')} s while {spec['hold_file']} exists", "spec")
+    if spec.get("hold"):
+        add(f"hold for up to {spec.get('hold_max_s', 900)} s, until `harness.py release`", "spec")
         if spec.get("after_hold") == "stop":
             add("stop", "spec")
             return steps

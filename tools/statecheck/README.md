@@ -60,7 +60,7 @@ python3 statecheck.py runs/LABEL
 `record.sh` needs a Lichii `eden-cli` that has `--replay` and a `.lxtrace` file. Its defaults point at a local build
 tree and at the Kokiri cave wall trace of 2026-11-17 (local, not tracked); `EDEN_CLI=path` and `TRACE=path` choose
 others, and `FRAMES=n` sets how many presents to replay (default 20). A trace is recorded with the debug server's
-`trace_record` command, which `../harness/ab.py` can call after a walk (Lichii's `docs/nx2/gpu-trace.md` describes
+`trace_record` command, which `../harness/harness.py` can call after a walk (Lichii's `docs/nx2/gpu-trace.md` describes
 the format). The replay needs no game and no emulator lock, and one run takes about
 20 seconds.
 

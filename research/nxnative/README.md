@@ -374,7 +374,7 @@ of malice. Nothing that looks malicious was found, but nobody could read this vo
    process-level code: `loader.c`, `hle_svc.c` and `hle_fs.c`.
 5. **Build** with `python3 scripts/build_ipa_from_nsp.py <the NUP> --platform mac`: 30–60 minutes the first time,
    then a shader prebuild of about 11 minutes with a window. Run under `DM_FPS_TARGET=0 DM_DETCLOCK=16666667`.
-6. **Share the machine politely.** Hold the emulator lock (`tools/verify/verify.py with-lock`) while it runs. It
+6. **Share the machine politely.** Hold the emulator lock (`tools/harness/harness.py lock run`) while it runs. It
    loads the GPU and memory as heavily as Lichii and will skew other measurements.
 7. **First checks, in order:**
    1. lldb breaks at a known function (for example the frame-ratio function at `main+0x6e6be0`) and at one of

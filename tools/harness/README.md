@@ -5,8 +5,9 @@ Tools for running the game unattended in Lichii and A/B-testing settings, builds
 
 | File | What |
 | --- | --- |
-| `ab.py` | The harness: one run per spec entry (waits for this project's builds, boots, loads the save, settles 3 s, walks with turns at walls, stands, measures), results in `runs/`. Also makes the master config (`--make-master`) and private data roots (`--make-home`) |
-| `queue.sh` | `./queue.sh A.json B.json …`: several spec files back to back, each under the emulator lock; `touch PAUSE` makes queues wait (outside the lock) to leave the emulator to other work |
+| `harness.py` | The harness: one run per spec entry (waits for this project's builds, boots, loads the save, settles 3 s, walks with turns at walls, stands, measures), results in `runs/`. One command with subcommands: `run`, `plan`, `warm`, `saves`, `home` (the master config and private data roots), `paths`, `lock`. `./harness.py --help` lists them |
+| `harness.py run` | `./harness.py run A.json B.json …`: several spec files back to back. It takes the emulator lock itself, once per spec file, so another session can have the emulator between two files; `touch PAUSE` makes every taker of the lock wait (outside the lock) to leave the emulator to other work |
+| `lock.py` | The emulator lock and its lease (`./harness.py lock status`, `lock run -- COMMAND`, `lock renew`, `lock break --reason WHY`): see [`../verify/README.md`](../verify/README.md) |
 | `config.json` | Defaults: which save to load (`save`: a name in the save library, `save_library`), where the game's saves are (`save_dir`), the session name in the window title |
 | `persist.py` | `picture_metrics(png)`, the corruption score every run's end picture gets (`picture` in `result.json`); `python persist.py BURST_DIR…`: in how many frames of a burst each pixel is white |
 | `test_app.py` | Test apps, for anything that is not the pinned build: `make NAME [--lichii BINARY] [--moltenvk DYLIB] [--home]` copies the pinned app to `build/test-apps/NAME/` with bundle id `io.github.zortos293.lichii.NAME` (so its own Metal cache) and, with `--home`, its private data root; `ensure NAME` makes a plain copy of the pinned app, and makes it again when the pinned app has changed (the app hand play runs on); `list` shows every Lichii bundle id with a Metal cache (size, last written, stale); `clean NAME` removes an app and its cache |
@@ -16,8 +17,11 @@ Tools for running the game unattended in Lichii and A/B-testing settings, builds
 | `dbg.py` | Minimal client for Lichii's debug server (`python3 dbg.py status`, or `from dbg import call`) |
 | `uisig.py`, `uiscan.py` | Print the game's UI-manager screens and scene (how the menu states were mapped) |
 | [`../diag/`](../diag/README.md) | Readers of a run folder's diagnostic output: `frames.py` (p50 / p90 / p95 / p99 / max per phase from `frames.bin`, bands, segments), `stutter.py` (the stutter trace by phase), `gpu.py` (frame profiler and sync trace), `stats.py` (periodic statistics), `jit.py` (JIT recordings); the catalogue of diagnostic switches and capture specs |
-| `../speckcheck/` | Speck tools (screenshot bursts scored for white specks, GPU trace replay). `ab.py` imports `speckhunt` and `whitecount` from there for `at_end`, `walk_shots` and `on_corrupt` |
-| `session.sh` | One interactive Lichii session with the debug server on, under the lock; `touch STOP` ends it |
+| `../speckcheck/` | Speck tools (screenshot bursts scored for white specks, GPU trace replay). `harness.py` imports `speckhunt` and `whitecount` from there for `at_end`, `walk_shots` and `on_corrupt` |
+| `session.py` | The held game's file and `attach()` for clients ("The held game") |
+| `checks.py`, `menu.py`, `shot.py` | Clients of the held game: sloperinaGZ remote-control checks, its menu worked with real presses, pictures of Link at a named spot |
+| `pads/` | Controller bindings for `play --pad NAME` |
+| `session.sh` | One bare Lichii session with the debug server on and no save loaded (`./harness.py lock run -- ./session.sh`); `touch STOP` ends it |
 | `specs/` | Run specs, all against the pinned build unless they say otherwise: `smoke`, `pinned-validate` (three measured runs), the settings and switch batches `batch1`–`batch5` and `tooling`, `fastmath2`, `debugcost2`, `fullscreen`, `bilinear`, `fsr`, `async-skip-cold` (Bounded against Wait from an empty Metal cache), `hitch-rate` (five walks), `gerudo-and-long` (a second area and one-minute phases), `cold-boot`. Specs of past batches that compared test apps are not kept: each run's `result.json` holds the spec it ran (`spec` key), and the write-ups give the labels |
 | `build-variants/` | `prebuild-variants.sh` (LTO, PGO, upstream-LLVM builds), `pgo-pipeline.sh` and `build-mvk-par.sh` (the parallel-shader-compile MoltenVK variants). They expect the local build trees they were written for, which are not part of this repository |
 | [`../../patches/experiments/`](../../patches/) | The changes these runs tested and did not adopt: the JIT flush, the Hypervisor experiments, the per-compile JIT log, the MoltenVK pipeline-cache progress log and the parallel-compile variants (`moltenvk-<variant>-vs-path60-*.patch`, against the MoltenVK tree of the path-to-60fps work) |
@@ -35,7 +39,7 @@ One-time steps, from the repository root:
 1. **Build the app**: `./build.sh` (makes `build/app/lichii.app`, the pinned build; specs name it
    `${REPO}/build/app/lichii.app`, and it is also the default `app`).
 2. **Build the frame hook**: `cd tools/verify && ./verify.py build-hook` (writes `build/libverifyhook.dylib`;
-   `ab.py` also builds it when it is missing or older than `hook.m`).
+   `harness.py` also builds it when it is missing or older than `hook.m`).
 3. **Run the game once in Lichii**, by hand: open the app, add the folder with your dump, boot the game, and quit
    Lichii. This writes `~/.config/lichii/qt-config.ini`. In Lichii's settings, set the values in
    [`config/settings.txt`](../../config/settings.txt) (or, with Lichii closed, `python3 config/apply-settings.py`),
@@ -44,20 +48,20 @@ One-time steps, from the repository root:
    default): the debug server's input goes to player 1, or to the handheld controller when player 1 is off. No
    controller binding is needed for the harness (see "Input" below).
 4. **Have the save**: in the game, make a save in Kokiri Forest as child Link at the spawn point by his house, and
-   add it to the save library as `kokiri-forest` with `python3 ab.py --add-save kokiri-forest SLOT_DIR --spawn
+   add it to the save library as `kokiri-forest` with `harness.py saves add kokiri-forest SLOT_DIR --spawn
    X,Y,Z` (see "The save").
-5. **Make the master config**, with Lichii closed: `cd tools/harness && python3 ab.py --make-master`. It checks
+5. **Make the master config**, with Lichii closed: `cd tools/harness && ./harness.py home master`. It checks
    `qt-config.ini` against `config/settings.txt` (through `config/apply-settings.py --check`), refuses if any
    setting differs, and copies it to `~/.config/lichii/qt-config.ini.harness-master`. The harness puts this copy
    back before and after every run. To change the settings later, edit them with Lichii closed and run
-   `python3 ab.py --make-master --force`.
+   `harness.py home master --force`.
 
 Then the smoke test (about 2 minutes on a warm shader cache; the first boot after a new MoltenVK library compiles
 every shader, about 100 s more):
 
 ```bash
 cd tools/harness
-./queue.sh specs/smoke.json
+./harness.py run specs/smoke.json
 ```
 
 It boots the pinned app twice (`smoke-warmup`, then `smoke`) and prints one line per run with the boot and load
@@ -66,11 +70,11 @@ times and the walk and stand frame times (p50 / p90 / p95 / p99 / max, ms). Look
 hang check only if nothing at all moves for 3 minutes; a slow boot is not a hang (`config/README.md`, "The shader
 cache and MoltenVK").
 
-`python3 ab.py --print-paths [SPEC.json]` prints every file a run would read and write, without launching anything.
+`harness.py paths [SPEC.json]` prints every file a run would read and write, without launching anything.
 
 ## Input
 
-`ab.py` drives the game only through Lichii's debug server (`EDEN_NX2_DEBUG_SERVER`, set by the harness): menu
+`harness.py` drives the game only through Lichii's debug server (`EDEN_NX2_DEBUG_SERVER`, set by the harness): menu
 presses and the walk are `input_sequence` calls, which add their buttons and sticks to player 1's (or the
 handheld controller's) state by presented frame (`src/core/debugger/nx2_debug_tools.cpp`, `RunInput`, and
 `EmulatedController::GetNpadButtons`). No controller server, binding or window focus is needed, and none is
@@ -107,8 +111,8 @@ and `expect_spawn` there to override the library's.
 
 | Command | What it does |
 |---|---|
-| `python3 ab.py --list-saves` | The library's saves, with their maps and spawns |
-| `python3 ab.py --add-save NAME SLOT_DIR [--spawn X,Y,Z] [--note TEXT] [--force]` | Copies the two files of `SLOT_DIR` (a `slot_NN/` of the game's save folder, or a downloaded save) into the library as `NAME`; the maps are read from its caption. Take the spawn from the first run's `spawn_pos` in `result.json` |
+| `harness.py saves list` | The library's saves, with their maps and spawns |
+| `harness.py saves add NAME SLOT_DIR [--spawn X,Y,Z] [--note TEXT] [--force]` | Copies the two files of `SLOT_DIR` (a `slot_NN/` of the game's save folder, or a downloaded save) into the library as `NAME`; the maps are read from its caption. Take the spawn from the first run's `spawn_pos` in `result.json` |
 A save from another game version may not load: `option.sav` differs between 1.0 and 1.1.1, and every run here
 is 1.1.1 (below). Saves shared by players are collected in
 [tustin2121/OoTR-saveTree](https://github.com/tustin2121/OoTR-saveTree) (1.1.1).
@@ -135,8 +139,8 @@ option for it.
 
 ```bash
 cd tools/harness
-./queue.sh specs/batch3.json             # or several files in one call
-../verify/verify.py with-lock -- uv run -q --with pillow --with numpy python ab.py specs/smoke.json --only smoke
+./harness.py run specs/batch3.json             # or several files in one call
+./harness.py run specs/smoke.json --only smoke
 ```
 
 Every run edits Lichii's `qt-config.ini` from the master copy (`qt-config.ini.harness-master`) plus the spec's `cfg`
@@ -150,7 +154,7 @@ Each run has a profile (`"profile"` in its spec entry), which decides its steps:
 | `load` | boot, load the save, settle, score one picture (`run-end.png`), stop | checking a build, a save or the harness itself: no frame times |
 | `boot` | boot to the title screen, stop; the save folder is left as it is | warming the shader caches (`--warm`), boot times |
 
-`python3 ab.py --plan SPEC.json` prints each run's steps in order without launching anything, and every batch
+`harness.py plan SPEC.json` prints each run's steps in order without launching anything, and every batch
 prints the same line per run before its first boot. A step that `config.json` adds says so: for runs of its save it
 adds the clipped-white limit, and the cube check when that is turned on there (see `cube_check` below). A spec with a key the harness does not
 know, or a key its profile has no step for, is refused before anything boots.
@@ -214,11 +218,15 @@ data root, see below), `jsdbg` (`attach` / `arm`, see below), `flicker`, `captur
   one is also printed as `CORRUPT PICTURE`.
 - `build_wait`: `false` starts even while one of this project's variant builds is compiling (for runs judged by
   picture or log; frame times are then skewed).
-- `hold_file` / `hold_max_s`: right after the load, write main's address and Link's object to that file and keep
-  the game open for manual debug-server calls until the file is removed (at most `hold_max_s`, default 900 s). The
-  file also names the Lichii (`lichii_pid`) and the attempt (`"1/1 retry"` after a crash): a client that sees either
-  change is driving a new game. If Lichii dies while held, `<hold_file>.died` appears at once, with the pid, how long
-  it was held and the newest Lichii crash report.
+- `hold` / `hold_max_s`: right after the load, keep the game open for clients until `./harness.py release` (at
+  most `hold_max_s`, default 900 s). While it is held the session file exists ("The held game" below): main's
+  address, Link's object, the run folder, the SD card folder, the Lichii (`lichii_pid`) and the attempt (`"1/1
+  retry"` after a crash; a client that sees either change is driving a new game). If Lichii dies while held, a file
+  of the same name ending in `.died` appears at once, with the pid, how long it was held and the newest Lichii
+  crash report.
+- `tool`: lines for sloperinaGZ's `settings.ini` for this run only, such as `{"remote_control": 1}`; the owner's
+  file comes back afterwards.
+- `plugin`: the folder of the sloperinaGZ build the held game runs (its `remote.py` is the client scripts use).
 - `after_hold`: `"stop"` ends the run when the hold does (outcome `completed (held, then stopped)`): no settle, walk,
   stand or picture scoring, which would use a Link that a warp may have replaced. For manual sessions.
 - `resave`: save again right after the load, for a save that is not in the library ("The save").
@@ -272,7 +280,7 @@ reaches the title in seconds and compiles nothing, so it looks warm, and the boo
 `PIPELINES NOT BUILT`; `--warm` boots such a root a second time.
 
 After a macOS update, or with a new build, have the cold boot outside any measurement:
-`python3 ab.py --warm [--app APP] [HOME …]` boots each data root once (none named: the real folders) with profile
+`harness.py warm [--app APP] [HOME …]` boots each data root once (none named: the real folders) with profile
 `boot`, under the emulator lock, which it takes itself. `./build.sh install` runs it after installing.
 
 ### A private data root
@@ -289,8 +297,8 @@ folders, or when its working directory holds a `user/` folder (Lichii's portable
 Make one from the real folders, with Lichii closed:
 
 ```bash
-python3 ab.py --make-home DIR                      # shader caches left empty: the first boot takes about 5 minutes
-python3 ab.py --make-home DIR --with-shader-cache  # also the game's shader cache folder, as APFS clones (cp -c)
+harness.py home make DIR                      # shader caches left empty: the first boot takes about 5 minutes
+harness.py home make DIR --with-shader-cache  # also the game's shader cache folder, as APFS clones (cp -c)
 ```
 
 It copies `qt-config.ini` and `custom/`, the NAND (`nand/`: saves and system files), the practice tool and its data
@@ -309,6 +317,43 @@ belongs to the app's bundle identifier, not to Lichii's folders).
 `use_gdbstub=true` in `cfg`). The logger is part of the glitch-research repository this one grew out of, not of this
 one, and no measurement needs it: set `OOT26_JSDBG_DIR` to its folder (the default is `emulator/debug` beside this
 repository). A spec that asks for it when it is not there stops before the first boot.
+
+## The held game
+
+Most work with the game is not a measurement: a person plays, or a script drives one booted game. These commands
+boot, load a save and hold the game, each under the emulator lock, and stop Lichii when the hold ends:
+
+| Command | For |
+| --- | --- |
+| `./harness.py play [--save NAME] [--pad NAME]` | A person. Player 1 is bound to a controller (`pads/NAME.json`, default `pro2`: a Switch 2 Pro Controller over USB); the hold lasts up to 90 minutes |
+| `./harness.py hold [--save NAME] [--title TEXT]` | Scripts. Run it in the background, then `./harness.py wait` returns once the game is held |
+| `./harness.py check [--plugin DIR] [CHECK …]` | A sloperinaGZ build: boots, runs `checks.py`'s checks (all the standard ones, or those named), scores an end picture, stops. Exit 0 on pass |
+| `./harness.py each --boots N -- CMD …` | An experiment repeated on fresh boots: `CMD` runs once per boot with the game held (`OOT26_BOOT` is the boot's number) and the game is rebooted after it exits |
+
+All four take `--root gold` (the real folders and the pinned app), `--root play` (the default) or a data root's
+path; `--app APP` for another Lichii build on its own root; `--plugin DIR` to install a sloperinaGZ build first
+(`subsdk9`, its `.ips` files, `remote.py`; never on gold); `--save`, `--title`, `--max-s`.
+
+The play root is `~/.local/share/oot26-play/home` (`$OOT26_PLAY_HOME` names another): a private data root made
+from the real folders the first time, booted with the test app `play` (the pinned app under its own bundle id, so
+the root's shaders fill their own Metal cache). Every held game on it starts from the real save folder's
+`account.sav` and `option.sav` and has sloperinaGZ's remote control on for the run.
+
+Clients of the held game, from any folder and without the lock:
+
+| Command | Does |
+| --- | --- |
+| `./harness.py status` | The session file and the lock; exit 1 when no game is held |
+| `./harness.py wait [--timeout S]` | Returns when a game is held |
+| `./harness.py do LINE …` | Sends a sloperinaGZ remote-control script and prints each line's result; exit 1 if a line failed |
+| `./harness.py menu …`, `./harness.py shot …` | `menu.py` (the practice tool's menu with real presses) and `shot.py` (Link at a named spot, photographed) |
+| `./harness.py release` | Ends the hold; the harness then stops Lichii |
+
+In Python, `session.attach()` gives the same game: `.pos()` (Link's position from memory), `.call(method, …)` (the
+debug server, with main's address already set), `.do(line, …)` (a remote-control script), `.release()`. The session
+file is `~/.local/state/oot26/session.json`; there is at most one, because one emulator runs at a time.
+sloperinaGZ's `remote.py` is not in this repository: it comes from the `--plugin` folder, else from a sloperina
+clone at `$SLOPERINA_REPO` (default `~/projects2/sloperina`).
 
 ## The practice tool
 
@@ -335,5 +380,5 @@ walk and are not valid; walks with no turn are unaffected.
 ## Rules the harness follows
 
 From what went wrong: game state comes from memory, never from screenshots; `main`'s address is read from each
-boot's log (ASLR); never queue specs as separate waiters on "no queue.sh running" (they match their own command
-lines); a debugger attaches only once the guest is held.
+boot's log (ASLR); several spec files go in one `harness.py run` call, not in separate waiters that watch for the one before to end
+(they match their own command lines); a debugger attaches only once the guest is held.

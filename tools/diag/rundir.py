@@ -2,7 +2,7 @@
 """Shared loader for the readers in tools/diag: harness run folders (tools/harness/runs/ab-…/LABEL), standard
 library only. `python3 rundir.py RUN…` prints each run's phases, clock and frame statistics.
 
-A run folder holds result.json (ab.py), frames.bin (the verify hook: one little-endian u64 of CLOCK_UPTIME_RAW ns
+A run folder holds result.json (harness.py), frames.bin (the verify hook: one little-endian u64 of CLOCK_UPTIME_RAW ns
 per presented frame), eden_log.txt, and what the run's switches wrote under fixed names ({rd}/frameprof.txt,
 {rd}/sync.txt, {rd}/jit-trace.bin, {rd}/jit.bin). A batch folder (ab-…/) stands for all its run folders. A run with
 "variants" becomes one Run per variant, labelled LABEL/VARIANT.
@@ -36,14 +36,14 @@ class NotAHarnessRun(SystemExit):
 
 
 def quantile(sorted_values, f):
-    """The harness's percentile (ab.py stats): the value at index int(f * n) of the sorted list."""
+    """The harness's percentile (harness.py stats): the value at index int(f * n) of the sorted list."""
     if not sorted_values:
         return float("nan")
     return sorted_values[min(len(sorted_values) - 1, int(f * len(sorted_values)))]
 
 
 def stats(ms):
-    """frames / mean / p50 / p90 / p95 / p99 / max of frame times in ms, as ab.py computes them."""
+    """frames / mean / p50 / p90 / p95 / p99 / max of frame times in ms, as harness.py computes them."""
     s = sorted(ms)
     if not s:
         return {}
@@ -73,7 +73,7 @@ def band_name(lo, hi):
 
 
 def base_label(label):
-    """A repeat's label without its -rN (ab.py appends it when "repeat" > 1)."""
+    """A repeat's label without its -rN (harness.py appends it when "repeat" > 1)."""
     return re.sub(r"-r\d+$", "", label)
 
 
@@ -134,7 +134,7 @@ class Run:
 
     # ---- phases ----------------------------------------------------------------------------------------------
     def phases(self):
-        """[(name, start mark, end mark)] of the measured phases in order: result.json "phases" (ab.py writes it),
+        """[(name, start mark, end mark)] of the measured phases in order: result.json "phases" (harness.py writes it),
         else the marks present in PHASE_ORDER."""
         out = []
         listed = self.res.get("phases")
@@ -157,7 +157,7 @@ class Run:
         return [p for p, _, _ in self.phases()]
 
     def phase_bounds(self, phase):
-        """(first, last) indices into frames.bin: the phase's frames are the intervals frames[first..last] (ab.py's
+        """(first, last) indices into frames.bin: the phase's frames are the intervals frames[first..last] (harness.py's
         ts[m[a]:m[b] + 1]), last clamped to what frames.bin holds."""
         for p, a, b in self.phases():
             if p == phase:

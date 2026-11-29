@@ -2,7 +2,7 @@
 
 A DSU ("cemuhook") controller server and its command-line client, so a script can press buttons in Lichii with no
 window focus. Only [`../verify/verify.py run`](../verify/README.md) uses it, and it starts `dsu_server.py` itself when
-nothing answers on the control port, then stops it when the run ends. The harness (`../harness/ab.py`) does not use
+nothing answers on the control port, then stops it when the run ends. The harness (`../harness/harness.py`) does not use
 it: it sends input through Lichii's debug server.
 
 | File | What |
@@ -24,4 +24,4 @@ beside it), or the same through Lichii's controller settings:
   `player_0_rstick="…,axis_x:2,axis_y:3"`.
 
 Lichii's own controller dialog writes the same lines when you pick the "CemuhookUDP" device for player 1 while the
-server runs. Then run `python3 ../harness/ab.py --make-master --force` so the harness's master config has them too.
+server runs. Then run `../harness/harness.py home master --force` so the harness's master config has them too.

@@ -184,7 +184,7 @@ the next boot compile shaders cold; with the PR 2901 library (`path-60/app-mvkp2
 
 | Tool | Use |
 | --- | --- |
-| `tools/harness/ab.py` | The run harness. Spec keys for pictures: `at_end` (at the end of the walk), `walk_shots` (during it), `flicker` and `capture` (at the spawn) |
+| `tools/harness/harness.py` | The run harness. Spec keys for pictures: `at_end` (at the end of the walk), `walk_shots` (during it), `flicker` and `capture` (at the spawn) |
 | `tools/speckcheck/speckhunt.py` | The `at_end` steps: `burst`, `call`, `frames`, `reject_each` |
 | `tools/speckcheck/speck_report.py RUNS_DIR` | One verdict line per run that has an `at_end` burst |
 | `tools/speckcheck/whitecount.py PNG_OR_DIR` | Share of clipped-white pixels outside the HUD; flags frames over 0.3 % |

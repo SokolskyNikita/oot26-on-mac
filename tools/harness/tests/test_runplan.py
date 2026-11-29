@@ -61,7 +61,7 @@ class Plan(unittest.TestCase):
                          ["stand 600 frames", "walk 600 frames (route)", "stand 600 frames"])
 
     def test_hold_then_stop(self):
-        st = steps({"label": "x", "hold_file": "/tmp/HOLD", "hold_max_s": 90, "after_hold": "stop"})
+        st = steps({"label": "x", "hold": True, "hold_max_s": 90, "after_hold": "stop"})
         self.assertEqual(st[-1], "stop"); self.assertFalse(any(s.startswith("walk") for s in st))
 
 
@@ -94,7 +94,7 @@ def spec_entries(path):
 class RealSpecs(unittest.TestCase):
     def test_every_spec_file_in_the_repository(self):
         files = [f for d in ("tools", "wip", "research") for f in (REPO / d).rglob("*.json")
-                 if "runs" not in f.parts and "local" not in f.parts and "build" not in f.parts]
+                 if not {"runs", "local", "build"} & set(f.relative_to(REPO).parts)]
         n = 0
         for f in files:
             for e in spec_entries(f):

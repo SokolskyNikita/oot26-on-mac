@@ -5,7 +5,7 @@
   "app": "${REPO}/build/app/lichii.app",
   "phase_frames": 30,
   "stand_frames": 30,
-  "hold_file": "${REPO}/wip/hypervisor/local/HOLD",
+  "hold": true,
   "hold_max_s": 1200,
   "build_wait": false
  }

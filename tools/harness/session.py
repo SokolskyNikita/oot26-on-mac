@@ -1,0 +1,142 @@
+"""The held game: one file says where it is, and attach() gives a client everything it needs to drive it.
+
+One emulator runs at a time (lock.py), so there is at most one held game. While the harness holds it (a run with
+"hold": true, which `harness.py hold`, `play`, `check` and `each` make), the session file exists:
+
+    ~/.local/state/oot26/session.json      ($OOT26_SESSION names another)
+
+    {"main": "0x...", "actor": "0x...", "run": run folder, "lichii_pid": N, "attempt": "1/1", "label": ...,
+     "home": data root or null, "sd": the root's SD card folder, "plugin": folder with the plugin build's remote.py}
+
+Removing the file ends the hold (`harness.py release`, or Session.release()). If Lichii dies while held, a file of
+the same name with ".died" beside it says so at once, and the harness boots the game again when it retries.
+
+    import session
+    s = session.attach()            # the held game; raises SystemExit when none is held
+    s.pos()                         # Link's position, from memory through the debug server
+    s.do("fire savepos", "wait 30") # a sloperinaGZ remote-control script; the result texts
+    s.release()                     # end the hold
+
+Standard library only.
+"""
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+FILE = Path(os.environ.get("OOT26_SESSION") or Path.home() / ".local/state/oot26/session.json")
+DIED = FILE.with_name(FILE.name + ".died")
+
+
+def write(info):
+    """The harness, when the hold begins."""
+    FILE.parent.mkdir(parents=True, exist_ok=True)
+    DIED.unlink(missing_ok=True)
+    tmp = FILE.with_name(FILE.name + ".tmp")
+    tmp.write_text(json.dumps(info, indent=1) + "\n")
+    tmp.replace(FILE)                                  # whole or absent: a client never reads half a file
+
+
+def clear():
+    FILE.unlink(missing_ok=True)
+
+
+def held():
+    return FILE.exists()
+
+
+def died(info):
+    """The harness, when Lichii is gone while the game was held."""
+    DIED.write_text(json.dumps(info) + "\n")
+
+
+def read():
+    """The session file's contents, or None when no game is held."""
+    try:
+        return json.loads(FILE.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def wait(timeout_s, alive=lambda: True, newer_than=None):
+    """Wait until a game is held and return its Session; None when alive() turns false or the time runs out.
+    newer_than: a (run, attempt) pair to skip, for a client that drives one boot after another."""
+    t0 = time.time()
+    while time.time() - t0 < timeout_s and alive():
+        info = read()
+        if info and (info.get("run"), info.get("attempt")) != newer_than:
+            return Session(info)
+        time.sleep(0.5)
+    return None
+
+
+def attach():
+    info = read()
+    if not info:
+        raise SystemExit(f"no held game ({FILE} does not exist): start one with `harness.py hold` or `harness.py play`")
+    return Session(info)
+
+
+class Session:
+    def __init__(self, info):
+        self.info = info
+        self.main = int(info["main"], 16)
+        self.actor = int(info["actor"], 16)
+        self.run = Path(info["run"])
+        self.sd = Path(info["sd"]) if info.get("sd") else None
+        self.key = (info.get("run"), info.get("attempt"))
+        sys.path.insert(0, str(HERE))
+        import dbg
+        dbg.MAIN = self.main                           # ASLR: main moves every boot
+        self.dbg = dbg
+
+    def still_held(self):
+        """False once the hold has ended or the game was booted again (another attempt)."""
+        info = read()
+        return bool(info) and (info.get("run"), info.get("attempt")) == self.key
+
+    def crashed(self):
+        try:
+            return json.loads(DIED.read_text())
+        except (OSError, ValueError):
+            return None
+
+    def pos(self):
+        """Link's position (x, y, z), from his object in memory."""
+        return [round(v, 3) for v in self.dbg.f32s(self.actor + 0x31c, 3)]
+
+    def call(self, method, **params):
+        return self.dbg.call(method, **params)
+
+    def remote(self):
+        """sloperinaGZ's host client, remote.py: the one beside the plugin build this game runs, else the clone's
+        ($SLOPERINA_REPO/tools). It is not part of this repository."""
+        for d in (self.info.get("plugin"), self.run,
+                  Path(os.environ.get("SLOPERINA_REPO") or Path.home() / "projects2/sloperina") / "tools"):
+            if d and (Path(d) / "remote.py").exists():
+                if str(d) not in sys.path:
+                    sys.path.insert(0, str(d))
+                import remote
+                return remote
+        raise SystemExit("no remote.py: set SLOPERINA_REPO to a sloperina clone, or hold a game with --plugin FOLDER")
+
+    def do(self, *lines, timeout=40, check=True):
+        """Run a remote-control script; returns the result texts ("<line> ok ..."). check: every line must be ok."""
+        if not self.sd:
+            raise SystemExit("this game's data root has no SD card folder with sloperinaGZ: nothing to send a script to")
+        results, ended = self.remote().send(self.sd, list(lines), timeout, show=lambda s: None)
+        if not ended:
+            raise RuntimeError(f"the script did not end: {lines}")
+        texts = [text for _, text in results]
+        bad = [t for t in texts if re.match(r"\d+ err ", t)]
+        if check and bad:
+            raise RuntimeError(f"{bad} from {lines}")
+        return texts
+
+    def release(self):
+        """End the hold; the harness then finishes the run and stops Lichii."""
+        if self.still_held():
+            clear()

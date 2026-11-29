@@ -8,7 +8,7 @@ The cache is in the pinned build, switched on by `EDEN_NX2_SHARED_JIT_CACHE=512`
 | --- | --- |
 | `patches/lichii/0007-dynarmic-arm64-one-A64-code-cache-shared-by-a-proces.patch` | The port as it is in the pinned build, with the review fixes |
 | `patches/upstream/dynarmic-pr2101-tree-shared-jit-cache-with-tests.patch` | The same port in the PR-2101 tree (`zortos293/Lichii` `f27f16c247`), with all tests (`jit_shared_cache_tests`, the dynarmic block-table and replay tests) |
-| `specs/shared-cache-128.json` | The pinned build at 512 MiB against 128 MiB, where the cache fills and is cleared during a load: the test for the full-clear path (run with `tools/harness/queue.sh`). The specs of the development rounds are not kept; their runs' `result.json` files hold them |
+| `specs/shared-cache-128.json` | The pinned build at 512 MiB against 128 MiB, where the cache fills and is cleared during a load: the test for the full-clear path (run with `tools/harness/harness.py run`). The specs of the development rounds are not kept; their runs' `result.json` files hold them |
 
 Switches (in the emulator): `EDEN_NX2_SHARED_JIT_CACHE=<MiB>` (multiples of 128, 128–2048; unset = private caches),
 `DYNARMIC_JIT_TRACE=<file>` (record JIT operations for offline replay). Test settings:
