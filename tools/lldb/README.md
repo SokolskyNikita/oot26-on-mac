@@ -38,7 +38,7 @@ Why, from Lichii's source (`src/core/hle/kernel/physical_core.cpp`, `src/core/ar
 - **Watchpoints drop the store** and rely on lldb re-stepping it. Disabling one mid-step hung the guest. The
   per-frame clock is two breakpoints instead (`main+0x93ba90` slash, `main+0x7f3960` Fall), about 65 ms per frame.
 - **Hangs = a lost single-step.** lldb steps over a breakpoint with `z0`, `vCont;s`, `Z0`. The packet log
-  (lldb's packet log, `gdbremote.log` beside `jsdbg.log`) showed the stub sometimes answering the step with a stale stop (pc unchanged); lldb steps
+  (`gdbremote.log`, beside `jsdbg.log`) showed the stub sometimes answering the step with a stale stop (pc unchanged); lldb steps
   again and never gets a reply. The same function is hit from two game threads (0xa4, 0xa5). `jsdbg.py` now skips the
   breakpoint instruction itself (all breakpoints sit on `pacibsp`, a NOP in the JIT, or `mov w0, #2`), so lldb
   never steps.
