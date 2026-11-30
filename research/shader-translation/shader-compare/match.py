@@ -1,5 +1,5 @@
 import sys,os,struct,re,collections
-sys.path.insert(0,__import__('os').path.join(__import__('os').path.dirname(__import__('os').path.abspath(__file__)), '..', '..', 'extractor', 'shaders'))
+sys.path.insert(0,__import__('os').path.join(__import__('os').path.dirname(__import__('os').path.abspath(__file__)), '..', '..', '..', 'tools', 'compile-time'))
 import lichii_cache as lc
 def llconsts(path):
     s=open(path).read(); out=collections.Counter()

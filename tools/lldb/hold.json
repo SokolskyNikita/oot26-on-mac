@@ -1,0 +1,14 @@
+[
+ {
+  "label": "lldb",
+  "desc": "lldb session: GDB stub on, jsdbg attached, the game held after the load for breakpoint work",
+  "cfg": {"cpu_accuracy": 1, "use_gdbstub": true},
+  "jsdbg": "attach",
+  "profile": "load",
+  "hold": true,
+  "hold_max_s": 3600,
+  "after_hold": "stop",
+  "lock_minutes": 90,
+  "build_wait": false
+ }
+]

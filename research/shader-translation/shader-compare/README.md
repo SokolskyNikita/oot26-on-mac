@@ -8,7 +8,7 @@ scratch folder and do not commit them.
 
 | Input | Where |
 | --- | --- |
-| Guest programs (Nvidia code) | `~/.cache/lichii/shader/0400486024dec000/lichii-cache.v2.bin`, read with `lichii_cache.py`, a reader for that file which is not in this repository. The scan scripts import it from `extractor/shaders/` two folders above their own |
+| Guest programs (Nvidia code) | `~/.cache/lichii/shader/0400486024dec000/lichii-cache.v2.bin`, read with [`tools/compile-time/lichii_cache.py`](../../../tools/compile-time/lichii_cache.py), which the scan scripts import |
 | Metal source | `vulkan_pipelines.fork-v54.bin` in the same folder (MoltenVK's pipeline cache, plain-text MSL) |
 | Metal bitcode | Apple's cache, `$(getconf DARWIN_USER_CACHE_DIR)/io.github.zortos293.lichii/com.apple.metal/*/libraries.data` |
 | Prepared standalone shader | a folder written by `fsprep.py` (a local probe script, kept in `build/keep/offline-probes-src/perf/`, not tracked): `fs.metal`, `vs.metal`, `meta.json` |

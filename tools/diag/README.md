@@ -274,7 +274,7 @@ runs whose frame times are not used.
 | `EDEN_NX2_GPU_TRACE` (with `EDEN_NX2_GPU_TRACE_PRESENTS`) | A GPU trace (.lxtrace: snapshot, submits, CPU writes, maps, presents) starting when <dir>/record.now appears. Hazard: 2.3 GB for 120 presents; holds game data | <dir>/trace-*.lxtrace; whole run | a recording GPU trace costs 54 ms a frame (TRACKER.md, measurement rules) | tools/speckcheck, tools/statecheck (replay with eden-cli --replay) |
 | `trace_record` (with `trace_stop`, `trace_status`) | The same GPU trace started through the debug server (in a spec: server_calls) | an .lxtrace in the debug server's dump folder; whole run | 54 ms a frame while recording (TRACKER.md) | tools/speckcheck, tools/statecheck |
 | `capture_bundle` | The Report a Bug bundle: logs, settings, screenshot, frame times, a frame capture with shaders. Hazard: holds game data | a zip; whole run | 24 MB zip in 6.6 s (research/emulator-options) | build/src/lichii/tools/nx2/bundle_index.py |
-| `use_gdbstub` | Lichii's GDB stub; the harness's jsdbg attaches lldb through it. Hazard: needs the lldb logger jsdbg.py, which is not in this repository ($OOT26_JSDBG_DIR) | lldb session (jsdbg.log); whole run | about 4 ms a frame walking with a debugger attached (TRACKER.md) | - |
+| `use_gdbstub` | Lichii's GDB stub; the harness's jsdbg attaches lldb through it. Hazard: the logger is tools/lldb/jsdbg.py; it needs the flat image of the game's main ($OOT26_MAIN_IMG) | lldb session (jsdbg.log); whole run | about 4 ms a frame walking with a debugger attached (TRACKER.md) | - |
 
 #### Measurement hygiene
 

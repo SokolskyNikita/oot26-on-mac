@@ -17,9 +17,9 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 DEFAULT_APP = REPO / "build/app/lichii.app"          # the pinned build, made by ./build.sh
 MASTER_NAME = "qt-config.ini.harness-master"
-# The lldb logger (jsdbg.py) lives in the glitch-research repository, not here; only "jsdbg" runs need it, never a
-# measurement. $OOT26_JSDBG_DIR, else emulator/debug beside this repository (where it sits when nested in that one).
-JSDBG = Path(os.environ.get("OOT26_JSDBG_DIR", REPO.parent / "emulator/debug"))
+# The lldb logger (tools/lldb/jsdbg.py): only "jsdbg" runs need it, never a measurement. $OOT26_JSDBG_DIR names
+# another folder that holds one.
+JSDBG = Path(os.environ.get("OOT26_JSDBG_DIR", REPO / "tools/lldb"))
 
 
 class Home:

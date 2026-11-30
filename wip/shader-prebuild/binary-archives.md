@@ -1,9 +1,8 @@
-# Binary archives in MoltenVK: the route past Metal's 1 GiB cache
+# Binary archives: the route past Metal's 1 GiB cache
 
 Metal's own cache holds at most 1 GiB per file ([metal-shader-cache.md](metal-shader-cache.md)), and the full
 precompiled file needs several times that. An `MTLBinaryArchive` is a file the emulator owns, with no size cap and
-no eviction. This note covers what the standalone probe showed and the plan for MoltenVK. Nothing has been built
-in MoltenVK yet. Each claim is **measured** (probe, M4 Pro, macOS 27.0.1, `MTL_SHADER_CACHE_SIZE=0`), **read**
+no eviction. This is what a standalone probe showed on 2026-11-17; nothing was built in MoltenVK. Each claim is **measured** (probe, M4 Pro, macOS 27.0.1, `MTL_SHADER_CACHE_SIZE=0`), **read**
 (source or headers), **reported** (a named third party) or **inferred**.
 
 ## Result
@@ -20,7 +19,6 @@ in MoltenVK yet. Each claim is **measured** (probe, M4 Pro, macOS 27.0.1, `MTL_S
   - If it changes, the fallback is the normal compile, so the risk is speed, not correctness.
 - **So archives can replace both cache files.** That needs pipelines looked up in the archives *and* libraries
   loaded from the archive files instead of compiled from MSL.
-- **Estimate: about 7 working days** plus about 3 hours of machine time. **Inferred.**
 
 ## Probe measurements
 
@@ -65,106 +63,26 @@ Other facts from the probe and the SDK:
 
 Both cache files stopped at about 1.2 GB after about 117,000 of 311,091 records. That suggests about 10 KB of
 GPU code and 10 KB of library per record, so **about 5–7 GB of archives** for the full file. The error is easily
-±50%. Scale step 1 replaces this with a measurement.
+±50%.
 
-- **Collection memory.** An in-memory archive keeps everything until it is serialised, and `serializeToURL:`
-  rewrites the whole file. So use segments that are written once and never appended. At about 50 MB per segment
-  and 7 threads, expect about 1–1.5 GB on top of the 7.2 GB preparation peak.
-- **Load.** A 0.8 MB file loads in 0.75 ms. Multi-GB files are not measured; memory-mapped loading is assumed.
+- **Memory.** An in-memory archive keeps everything until it is serialised, and `serializeToURL:` rewrites the
+  whole file.
+- **Load.** A 0.8 MB file loads in 0.75 ms. Multi-GB files are not measured.
 - **Staleness.** The archive key includes hashes of the "air-nt plugin" and the "metal framework" (**measured**,
   from Metal's miss message). So an OS update makes every pipeline miss and the collection has to run again. A
   change to the MoltenVK, SPIRV-Cross or Lichii translation changes the MSL, so the library keys miss too.
 
-## Where it goes in MoltenVK
+## Where it would go in MoltenVK
 
-**Read** in the MoltenVK tree of that time (`8fc3c2af` plus local changes; today `build/src/moltenvk`, branch `gold`). The tree has no
-`binaryArchive` code. Every Metal pipeline goes through three functions:
-
-- `MVKRenderPipelineCompiler::newMTLRenderPipelineState(MTLRenderPipelineDescriptor*)` (`MVKPipeline.mm:3133`),
-  for render and the tessellation stages.
-- The `MTLMeshRenderPipelineDescriptor*` overload (`:3150`).
-- `MVKComputePipelineCompiler::newMTLComputePipelineState` (`:3185`).
-
-The callers are `MVKGraphicsPipeline::getOrCompilePipeline` (`:1018`, `:1030`) and `MVKComputePipeline` (`:2500`).
-Only the watermark and the internal command shaders call Metal's pipeline APIs elsewhere.
-
-Libraries are compiled eagerly in `MVKShaderLibrary::compileLibrary` (`MVKShaderModule.mm:277`), through
-`newMTLLibrary` (`:656`, `newLibraryWithSource` at `:681`). That happens before any pipeline call. MoltenVK already
-loads compiled libraries with `newLibraryWithData:` (`:352`), and the library hook can reuse that call.
-
-MoltenVK holds `@synchronized (mtlDev)` around every library and pipeline creation (`MVKPipeline.mm:3137`, `:3155`,
-`:3190`; `MVKShaderModule.mm:662`). Synchronous archive adds and serialisation must stay outside that lock, or they
-serialise preparation.
-
-Lichii passes `pSpecializationInfo = nullptr` everywhere, so the macro-variant and function-constant recompiles
-(`MVKShaderModule.mm:154`, `MVKFunctionSpecializer`), which archives do not cover, should not run for this game.
-**Read** (grep).
-
-## Plan
-
-Times are working time. Steps 7 and 8 need the emulator.
-
-1. **Scale probe, standalone (0.5 d).** Extend `batest.swift` to 2,000–5,000 real shaders
-   (`extract_msl.py`/`extract_spv.py` pull them out of the caches), written in segments of 500, 2,000 and 10,000
-   entries. Measure:
-   - bytes per entry, serialise time per segment, and memory while collecting;
-   - load time and memory of a large segment, opened as an archive and as a library;
-   - lookup time with 1, 8 and 64 archives in `binaryArchives`;
-   - whether concurrent `add…Functions` calls on one archive are safe.
-
-   This decides the segment size and whether each worker thread needs its own archive. It was started on
-   2026-11-17 and stopped before it produced results.
-2. **Design (0.5 d).**
-   - Directory `<dir>/<identity>/`, where the identity is the macOS build, GPU name, MoltenVK revision and a hash
-     of the compile options.
-   - Segments `seg-NNNNN.metalarchive`, each written once to a temp file and renamed.
-   - `index.bin` maps a library key (hash of the MSL and options) to its segment and function name.
-   - Unique entry-point names (`f<key>`): SPIRV-Cross names nearly every entry point `main0` (**assumed**), and
-     duplicate names come back renamed.
-   - Switches `MVK_BINARY_ARCHIVE_DIR`, `MVK_BINARY_ARCHIVE_MODE=collect|use|off`, and `MVK_BINARY_ARCHIVE_STRICT=1`
-     for tests.
-3. **Archive manager on `MVKDevice` (1.5 d).**
-   - Load the index at device creation, and open segments lazily.
-   - In collect mode, give each worker thread one collecting archive. Rotate it at the segment size and serialise
-     it off the creating thread.
-   - Flush at `vkDestroyDevice`.
-4. **Pipeline hooks (1 d), in the three functions above.**
-   - Use mode: set `binaryArchives` from the index and call the existing asynchronous create, with
-     fail-on-miss in strict mode only.
-   - Collect mode: call `add…Functions` *first*, then create with that in-memory archive in `binaryArchives`.
-     Adding after a normal create compiles twice.
-   - Count hits and misses per stage and log them at device destruction.
-5. **Library hook (1 d).** In `compileLibrary`, look up the key before `newMTLLibrary`. On a hit, use the
-   segment's library (opened once) as `_mtlLibrary`. Rename entry points in the SPIR-V→MSL step. Whether that is
-   safe for MoltenVK's reflection was not read.
-6. **Switch (0.25 d).** Lichii itself needs no change: its preparation already builds every record and drops it,
-   which is what collect mode needs. The environment variables go in the launch script or `LSEnvironment`.
-7. **Small end-to-end test (1 d, emulator).** Build MoltenVK with `./build.sh mvk` and collect the 5,114-record
-   `t2` subset (`scripts/prebuild/subset.py`). Then use it with `MTL_SHADER_CACHE_SIZE=0` and a fresh bundle id.
-   - Expect close to `t3`'s 3.5 s, not `t2`'s 198 s, with zero strict misses.
-   - Compare screenshots against those of a run without the archive.
-8. **Full collection and first-visit test (0.5 d of work, about 3 h of machine time, emulator).** Collect all
-   records. Compare the time against 105 minutes, the disk use, and peak memory against 7.2 GB. Then repeat the
-   `exp-pred2` first-visit run twice with Metal's cache off.
-9. **Failure handling (0.5 d).**
-   - Drop a segment that Metal refuses.
-   - Keep a checksum per segment.
-   - Ignore a directory whose identity has changed, and offer to delete it.
-   - After a crash mid-collection, the next pass collects the lost entries again.
-10. **Write-up and upstream (0.25 d).** Offer the patch on KhronosGroup/MoltenVK#1765.
-
-### Risks, worst first
-
-1. **Scale is unmeasured.** Nothing has gone past 3 pipelines per archive. Step 1 exists to find out before any
-   MoltenVK work.
-2. **Reading an archive as a library is undocumented** (see above).
-3. **Silent misses.** A key or index mistake, or a descriptor difference that matters (blend, stride), falls back
-   to a full compile with no error. Strict mode and the counters guard against it.
-4. **macOS updates** force a full re-collection. Whether the AIR in an archive still loads after an update is
-   assumed, not tested.
-5. **Disk**: about 5–7 GB, separate from Metal's own cache, which play still fills.
-6. **Concurrency**: 7 parallel compiles may need one archive per thread.
-7. **Divergence**: a large local patch on a MoltenVK that already carries several.
+**Read** in the pinned MoltenVK (`build/src/moltenvk`), which has no `binaryArchive` code. Every Metal pipeline goes
+through three functions in `MVKPipeline.mm`: the two `MVKRenderPipelineCompiler::newMTLRenderPipelineState`
+overloads (render and tessellation stages; mesh) and `MVKComputePipelineCompiler::newMTLComputePipelineState`.
+Libraries are compiled eagerly in `MVKShaderLibrary::compileLibrary` (`MVKShaderModule.mm`) with
+`newLibraryWithSource`, before any pipeline call; MoltenVK already loads compiled libraries with
+`newLibraryWithData:`. It holds `@synchronized (mtlDev)` around every library and pipeline creation, so archive
+work done inside that lock would serialise preparation. Lichii passes `pSpecializationInfo = nullptr` everywhere,
+so the function-constant recompiles, which archives do not cover, do not run for this game (**read**, grep,
+2026-11-17).
 
 ## Prior work
 
@@ -186,7 +104,7 @@ here. **Reported.**
 
 ## Not known
 
-- Anything at scale, and anything through MoltenVK or Lichii.
+- Anything at scale (nothing has gone past 3 pipelines per archive), and anything through MoltenVK or Lichii.
 - Whether SPIRV-Cross really names nearly every entry point `main0`, and whether renaming is safe.
 - Whether AIR in an archive loads after a macOS update.
 - Whether concurrent `add…Functions` calls are thread-safe.

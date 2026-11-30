@@ -507,9 +507,7 @@ def preflight(spec):
             raise SystemExit(f"{s['label']}: \"resave\" with library save {s.get('save', CONFIG['save'])!r}: the next "
                              "run replaces the save folder, so keep a save with `harness.py saves add` instead")
         if s.get("jsdbg") and not (JSDBG / "jsdbg.py").exists():
-            raise SystemExit(f"{s['label']}: \"jsdbg\" needs the lldb logger jsdbg.py, which is in the glitch-research "
-                             f"repository, not here; set OOT26_JSDBG_DIR to its folder (looked in {JSDBG}). "
-                             "Measurement runs do not need it")
+            raise SystemExit(f"{s['label']}: \"jsdbg\" needs the lldb logger, and there is no jsdbg.py in {JSDBG}")
 
 
 def warm(homes, app=None):

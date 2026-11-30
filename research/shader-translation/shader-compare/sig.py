@@ -1,5 +1,5 @@
 import sys,os,struct,re,collections,glob,pickle
-sys.path.insert(0,__import__('os').path.join(__import__('os').path.dirname(__import__('os').path.abspath(__file__)), '..', '..', 'extractor', 'shaders'))
+sys.path.insert(0,__import__('os').path.join(__import__('os').path.dirname(__import__('os').path.abspath(__file__)), '..', '..', '..', 'tools', 'compile-time'))
 import lichii_cache as lc
 def bits(w,o,c):
     v=w[0]|w[1]<<32|w[2]<<64|w[3]<<96

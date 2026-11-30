@@ -1,7 +1,7 @@
 """Which implicit-LOD texture samples run under a condition that can differ between the pixels of a 2x2 quad?
 Backward data flow over each cached Ampere fragment program. Classes: U quad-uniform, V per-pixel, ? unknown."""
 import sys, os, collections, struct, functools
-sys.path.insert(0, __import__('os').path.join(__import__('os').path.dirname(__import__('os').path.abspath(__file__)), '..', '..', 'extractor', 'shaders')); sys.path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+sys.path.insert(0, __import__('os').path.join(__import__('os').path.dirname(__import__('os').path.abspath(__file__)), '..', '..', '..', 'tools', 'compile-time')); sys.path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
 import lichii_cache as lc
 sys.setrecursionlimit(100000)
 def B(w, o, c): return ((w[0] | w[1] << 32 | w[2] << 64 | w[3] << 96) >> o) & ((1 << c) - 1)

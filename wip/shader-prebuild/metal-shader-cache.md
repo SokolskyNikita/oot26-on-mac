@@ -123,11 +123,8 @@ The file is prepared most-likely-first and eviction is oldest-first. A file that
 - **Side effect:** any nonzero mode changes the *library* cache key, so the first run with stats on recompiles
   each library once (the cheap MSL→AIR step). The GPU-code entries are unaffected.
 
-How to use it in Lichii (not tried yet): launch with
-`DYLD_INSERT_LIBRARIES=<path>/oslogtap.dylib MTL_LOG_COMPILE_STATS=2`, then count lines in `stderr.log`:
-`grep -c '"Function was cached" = 1'` against `grep -c '"Function was cached"'`. Open questions: whether
-MoltenVK's asynchronous, mesh and compute pipeline paths log the same message, and whether the lines stay intact
-when seven compiles run at once.
+It has not been used in Lichii: whether MoltenVK's asynchronous, mesh and compute pipeline paths log the same
+message, and whether the lines stay intact when seven compiles run at once, is not known.
 
 **Counting misses without injection.** Every miss sends a request to `MTLCompilerService`, which logs it publicly.
 A hit sends nothing (**measured**):
@@ -164,15 +161,11 @@ and Instruments' Metal signposts. The full list of `MTL_` names came from scanni
    records.
 3. **Reboots may clear it** (not tested). Metal and `libCoreFSCache` both read `FS_CACHE_REUSE_ON_REBOOT`, and
    vphone-cli found that an iOS guest's cache resets when the boot session changes. This Mac had not rebooted
-   since 4 November, so no run has crossed a reboot. If a reboot loses it, set `FS_CACHE_REUSE_ON_REBOOT=1` and
-   test again.
+   since 4 November, so no run has crossed a reboot.
 4. **`MTLSetShaderCachePath` gives a folder per build, not more room.** A process uses one folder at a time.
    - Call it before anything touches Metal (Qt included). A later call is ignored ("Ignoring call
      MTLSetShaderCachePath…").
    - It is private API, called through `dlsym`. WebKit, DXMT and Avo use it.
-   - In Lichii it would go in `main()` before `StartupChecks`, next to the Linux NVIDIA cache setup
-     (`SetUpNvidiaShaderDiskCache`).
-   - It would end the need for a new bundle id per test app.
 5. Whether macOS purges large caches under disk pressure was not checked.
 
 ## Not known

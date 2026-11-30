@@ -3,7 +3,7 @@ between pipelines that share one. Reads the cache only. Usage: python3 variants_
 The pipeline key is the last 1056 bytes of a Graphics record: six program hashes, then FixedPipelineState
 (renderer_vulkan/fixed_pipeline_state.h)."""
 import sys, struct, collections, os
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../../../extractor/shaders'))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lichii_cache as lc
 path = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/.cache/lichii/shader/0400486024dec000/lichii-cache.v2.bin')
 latest, counts = lc.load(path)

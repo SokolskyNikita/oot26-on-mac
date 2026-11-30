@@ -43,8 +43,7 @@ runs: `label`, `desc` (shown in the window title), `cfg` (qt-config keys), `env`
   menus and the load run at 120 fps (the display's vsync cap) instead of 60. Back on before anything is measured.
 - **Debugger runs** (`"jsdbg"`): with `use_gdbstub` the guest is held at boot until a debugger continues it; the
   harness attaches the lldb driver `jsdbg.py` only once the new log says the guest is held (a continue sent 0.07 s
-  too early is lost and the guest waits forever). `jsdbg.py` is in the separate glitch-research repository this one
-  grew out of, so this option does not work from this repository alone.
+  too early is lost and the guest waits forever). `jsdbg.py` is in [`tools/lldb`](../../tools/lldb/README.md).
 - **Other spec options:** `args` (Lichii launch flags, e.g. `-f`), `server_calls` (debug-server tools after settling,
   e.g. `capture_bundle`, `trace_record`, `jit_clear`; the harness settles again before measuring), `settle_s`.
 - **Window title** (main window only): `Lichii | <build> ‖ <session> · <run> · <attempt> · <step> ‖ <description>`,

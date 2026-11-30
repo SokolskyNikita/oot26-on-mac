@@ -432,10 +432,9 @@ belongs to the app's bundle identifier, not to Lichii's folders).
 ### Debugger runs (`jsdbg`)
 
 `"jsdbg": "attach"` or `"arm"` starts the lldb logger `jsdbg.py` once Lichii waits for a debugger (with
-`use_gdbstub=true` in `cfg`); `"arm"` also sets its per-frame breakpoints once the game has settled. The logger is
-not part of this repository, and no measurement needs it. The harness looks for `jsdbg.py` in `$OOT26_JSDBG_DIR`,
-else in `emulator/debug/` in the folder that holds this repository. A spec that asks for it when it is not there
-stops before the first boot.
+`use_gdbstub=true` in `cfg`); `"arm"` also sets its per-frame breakpoints once the game has settled. The logger,
+a spec that holds a game for breakpoint work, and the rules for using lldb on this stub are in
+[`../lldb/`](../lldb/README.md). No measurement needs it.
 
 ## The held game
 

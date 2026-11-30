@@ -10,6 +10,11 @@ __pycache__/
 .DS_Store
 # Large local data of unfinished threads (build trees, run data)
 wip/*/local/
+# lldb logger: its command files and a log made by hand
+tools/lldb/jsdbg.cmd
+tools/lldb/jsdbg.int
+tools/lldb/jsdbg.log
+tools/lldb/jsdbg.out
 # Harness: logs, the pause switch
 tools/harness/*.log
 tools/harness/PAUSE

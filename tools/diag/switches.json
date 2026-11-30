@@ -1661,7 +1661,7 @@
    "in_pinned_build": true,
    "last_checked": "earlier build (tools/harness/specs/debugcost2.json)",
    "reader": null,
-   "hazards": "needs the lldb logger jsdbg.py, which is not in this repository ($OOT26_JSDBG_DIR)",
+   "hazards": "the logger is tools/lldb/jsdbg.py; it needs the flat image of the game's main ($OOT26_MAIN_IMG)",
    "source": "src/common/settings.h:1031",
    "tier": "other"
   },

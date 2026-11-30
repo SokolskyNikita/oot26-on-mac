@@ -1,5 +1,5 @@
 import sys, os, collections
-sys.path.insert(0, __import__('os').path.join(__import__('os').path.dirname(__import__('os').path.abspath(__file__)), '..', '..', 'extractor', 'shaders')); sys.path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+sys.path.insert(0, __import__('os').path.join(__import__('os').path.dirname(__import__('os').path.abspath(__file__)), '..', '..', '..', 'tools', 'compile-time')); sys.path.insert(0, __import__('os').path.dirname(__import__('os').path.abspath(__file__)))
 import lichii_cache as lc
 from gdis import B
 import struct

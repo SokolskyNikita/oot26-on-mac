@@ -18,8 +18,8 @@ nxnative could replace Lichii for glitch research on the game: debugger breakpoi
 the sloperinaGZ practice mod, frame-exact repeats. Under Lichii that work runs through the harness
 ([`tools/harness`](../../tools/harness/README.md)): input through Lichii's debug server (`input`,
 `input_sequence`), sloperinaGZ remote-control scripts through `harness.py do`, and lldb on game code through a spec
-that holds the game with the GDB stub on (`"jsdbg"`). The lldb logger `jsdbg.py` and the list of jumpslash
-addresses belong to a separate glitch-research repository and are not in this one.
+that holds the game with the GDB stub on (`"jsdbg"`). The lldb logger is [`tools/lldb/jsdbg.py`](../../tools/lldb/README.md), which carries the
+jumpslash breakpoints.
 
 **Short answer:** **wait**, but keep watching. nxnative gives lldb on game code at `main+offset`, frame-stamped
 scripted input and a deterministic clock. It cannot load sloperinaGZ, and it has no frame advance and no savestates.
