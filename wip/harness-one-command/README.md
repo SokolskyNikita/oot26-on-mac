@@ -4,9 +4,10 @@
 to do:
 
 - `play` has not been run with a controller since the change.
-- Whether scripts really cost the walk 0.28 ms of p50, and why. `driver-pairs.json` is the comparison that found
-  it: four alternating pairs, debug server against sloperinaGZ scripts (run ab-20261129-145952, local run data,
-  not tracked; the figures are in [tools/harness/README.md](../../tools/harness/README.md), "Input"). One of its
-  debug-server boots (`dbg-3`) had the canopy shards of KNOWN-ISSUES KI-29. Until it is settled a measured run
-  defaults to the debug server (`engine.pick_driver`). `remote-cost.json` measures the cost of sloperinaGZ's remote
-  control being on, one run each way.
+
+`driver-pairs.json` is the comparison behind the driver default: four alternating pairs, debug server against
+sloperinaGZ scripts (run ab-20261129-145952, local run data, not tracked; the figures are in
+[tools/harness/README.md](../../tools/harness/README.md), "Input"). The walk's p50 was 0.28 ms higher with scripts,
+not distinguishable from zero, and too small to pursue; a measured run defaults to the debug server
+(`engine.pick_driver`). One of its debug-server boots (`dbg-3`) had the canopy shards of KNOWN-ISSUES KI-29.
+`remote-cost.json` measures the cost of sloperinaGZ's remote control being on, one run each way.

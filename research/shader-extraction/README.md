@@ -13,8 +13,8 @@ the output is game data that must not be published.
 - **10 are predicted over 32,768 bytes, all in `Shader/Foliage.Product.110`**: 4 that Lichii has already compiled
   (the known 42,012 / 35,100 / 35,100 / 34,076) and 6 that it has not. The largest unseen one is predicted at 48,412
   bytes. The size rule reproduces all three known sizes exactly.
-- Lichii's cache holds 51 mesh programs (53 distinct codes after splitting on the SPH), all found in the
-  extracted set. The other 387 live mesh shaders have not been run in Lichii.
+- Lichii's cache holds 51 mesh programs (56 distinct codes after splitting on the SPH: 53 in the live set, 3 in
+  `AglShader.sharcb`), all found in the extracted set. The other 387 live mesh shaders have not been run in Lichii.
 
 | Set | Mesh codes | In Lichii's cache | Predicted over 32,768 |
 | --- | --- | --- | --- |
@@ -210,8 +210,8 @@ The rule has not been reconciled with the per-part predictor in
 | `4095357147c1f19d` | Foliage `stalk` | 128 | 64 | 23 | 10 | 34,076 | `c15b4ff4c4952968` |
 | `5a5714c3a853673a` | Foliage `stalk` | 128 | 64 | 23 | 10 | 34,076 | no |
 
-The two `flower` shaders also break Metal's other limit, threadgroup plus mesh output ≤ 61,440 (from `tg_audit2.py` of
-[mesh-threadgroup-memory](../mesh-threadgroup-memory/README.md)): 76,572 and 65,052. No mesh shader's output alone
+The two `flower` shaders also break Metal's other limit, threadgroup plus mesh output ≤ 61,440 (from `tg_audit2.py`, an extended copy of `tools/perf/tg_audit.py` that was not kept; see
+[mesh-threadgroup-memory](../mesh-threadgroup-memory/README.md), section 8): 76,572 and 65,052. No mesh shader's output alone
 exceeds 32,768.
 
 The nearest shaders under the limit are three impostor shaders at 30,620 (Foliage `ornament_impostor`,

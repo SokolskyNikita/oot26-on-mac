@@ -30,7 +30,7 @@ cache path as their first argument.
 | Tool | Question |
 | --- | --- |
 | `flow.py` | Backward data flow shared by the scans: is a register or predicate the same for every pixel, per-pixel, or unknown |
-| `mipflow.py [CACHE]` | Which automatic-mip samples run under a per-pixel condition; writes `mipflow.json` (kept here): each such program's samples and their conditions |
+| `mipflow.py [CACHE]` | Which automatic-mip samples run under a per-pixel condition; writes `mipflow.json`: each such program's samples and their conditions |
 | `r2ur.py [CACHE]` | Which uniform-register copies are provably the same for every pixel |
 | `ftz.py [CACHE]` | Flush-to-zero and rounding bits on float instructions |
 | `rz.py [CACHE]` | Where the non-default rounding modes occur and what consumes them |

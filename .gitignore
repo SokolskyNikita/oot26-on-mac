@@ -18,3 +18,5 @@ tools/lldb/gdbremote.log
 tools/harness/PAUSE
 # State check: built recorder libraries
 tools/statecheck/*/*.dylib
+# Output of research/shader-translation/shader-compare/mipflow.py
+research/shader-translation/shader-compare/mipflow.json

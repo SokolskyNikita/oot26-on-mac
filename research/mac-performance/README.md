@@ -159,7 +159,7 @@ the two together ≤ 61,440 bytes. Mesh shader counts differ between write-ups b
 | Set | Mesh shaders | Over 32,768 bytes of threadgroup memory |
 | --- | --- | --- |
 | In the archives game version 1.1.1 loads ([shader-extraction](../shader-extraction/README.md)) | 440, plus 9 in the engine's AGL archive (449) | 10, all foliage, as Lichii and SPIRV-Cross lay them out (worst 48,412 bytes; the data really needed is 16,640) |
-| Reached in Kokiri Forest, in a MoltenVK shader dump ([mesh-threadgroup-memory](../mesh-threadgroup-memory/README.md)) | 53 (51 cached programs, 53 codes) | 4 (34,076 to 42,012 bytes) |
+| Reached in Kokiri Forest, in a MoltenVK shader dump ([mesh-threadgroup-memory](../mesh-threadgroup-memory/README.md)) | 53 (Lichii's cache then held 51 mesh programs, 56 codes, 53 of them among the 440) | 4 (34,076 to 42,012 bytes) |
 | Demoted to emulation by Lichii PR #1970's own rule, which trusts MoltenVK's reported 12,284-byte limits | 36 of the 43 in an earlier cache; 256 of the 440 by the size model | – |
 | Demoted by this repository's size rule ([mesh-fallback](../mesh-fallback/README.md)) | the 10 over the real limit (4 of the 53 reached) | – |
 

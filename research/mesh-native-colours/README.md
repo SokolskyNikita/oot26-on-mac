@@ -7,7 +7,7 @@ missing ground grass) was found later to be the mesh position output: SPIRV-Cros
 fixup for a standalone mesh position (issue #2717), fixed by a text rewrite in
 `patches/moltenvk/0005-Merge-MoltenVK-PR-2897-paulpan05-batch-indirect-coun.patch`
 ([mac-performance](../mac-performance/README.md), cause 4). The scratch folders named below (`shader-diff/`,
-`fallback/`, `tg-approaches/`), and the dumps and runs in them, were local and are not tracked.
+`fallback/`, `tg-approaches/`), and the dumps and runs in them, were local and were not kept.
 
 Done 2026-11-16 on an Apple M4 Pro (Mac16,8) under macOS 27.0.1. The setup is Lichii#1970 with the per-shader mesh
 fallback of [mesh-fallback](../mesh-fallback/README.md): mesh shaders that fit Metal's threadgroup limit run natively

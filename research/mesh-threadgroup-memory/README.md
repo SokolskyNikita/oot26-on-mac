@@ -14,7 +14,7 @@ and how each compares with emulating just those shaders (the route of [mesh-fall
 arithmetic not run on the GPU. **No experiment here shows that the picture is right.** A pipeline that builds
 shows that the memory budget works, nothing more.
 
-The scratch code and raw output (`tg-approaches/`) were local and are not tracked; the scripts are listed in
+The scratch code and raw output (`tg-approaches/`) were local and were not kept; the scripts are listed in
 section 8.
 
 ## Summary
@@ -59,7 +59,7 @@ maximum threadgroup memory allowed (32768)`.
 The dump holds 53 mesh shaders, and 4 are over. `0c69b95fb5fc198e` is the same size
 as `efdc2d865aa74afe` and is drawn with the same fragment shader.
 
-### 1.2 By variable (measured from the MSL with `tg_audit2.py`)
+### 1.2 By variable (measured from the MSL with `tg_audit2.py`, section 8)
 
 All four have a 32-thread workgroup (`gl_WorkGroupSize = uint3(32, 1, 1)`), draw triangles, and declare no guest
 shared memory.
@@ -391,7 +391,7 @@ checked on screen, with no upstream dependency. A quick opt-in hack along B (no 
 in 1–2 days, but it is the kind of change that likely produced the glitched picture in Lichii#1970's experiment, so it
 needs the same checking time.
 
-## 8. Files (`tg-approaches/`, local, not tracked)
+## 8. Files (`tg-approaches/`, local, not kept)
 
 - `tg_audit2.py`: an extended copy of [`tools/perf/tg_audit.py`](../../tools/perf/tg_audit.py). It gives per-variable threadgroup bytes,
   the Metal mesh-object size, V, P, topology and local size. `audit.json` is its output on the dump.
@@ -403,7 +403,8 @@ needs the same checking time.
 - `spirv-cross/`: SPIRV-Cross at `e99dc7a3` with the CLI built (`build/spirv-cross`), ready for an approach-B
   prototype.
 
-Also in this folder: `mesh-shader-sizes.csv`, the modelled sizes of all 440 mesh programs in the `.110` archives.
-It has max vertices and primitives, threadgroup and mesh-output bytes, flags for each Metal limit and for the
-fallback rule at Lichii `1f76c9f`, and whether the cache reaches the shader. It is posted on Lichii PR #1970; see
+Also in this folder: `mesh-shader-sizes.csv`, the modelled sizes of all 440 mesh programs in the set version 1.1.1
+loads. It has max vertices and primitives, threadgroup and mesh-output bytes, flags for each Metal limit and for the
+fallback rule at Lichii `1f76c9f`, and whether Lichii's cache of 2026-11-16 held the code (`reached_by_my_cache`: 53
+rows, 26 Foliage and 27 Model, the cache's 3 AGL codes being outside the 440). It is posted on Lichii PR #1970; see
 [wip/shader-prebuild/upstream.md](../../wip/shader-prebuild/upstream.md).

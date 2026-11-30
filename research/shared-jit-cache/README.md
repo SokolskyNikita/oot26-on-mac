@@ -135,5 +135,5 @@ dynarmic and 6 shared-cache tests, ThreadSanitizer clean on three runs).
   offsets because of ASLR; stability across boots unknown.
 - Untested in the real kernel: thread migration, the debugger path, process teardown.
 - Far-link counters are not in the stutter line; `jit_cache_mib` reports the shared cache once per core (6× too high).
-- The default size, removing the switch, and offering the port upstream on top of PR #2101 (Lichii issue #2180 has
-  a reply asking for a draft diff) are open.
+- The default size, removing the switch, and the review of the port offered upstream on top of PR #2101 (Lichii draft
+  PR #2665) are open.
