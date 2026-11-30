@@ -9,7 +9,7 @@ change closes; 1.1 means a tenth of it. The rule: the change is accepted when th
 bound of the ratio (Student t on the log ratios of the pairs) is above 1.1 for at least one of the three, the mean
 ratio of none of the three is below 1.0, and the pictures are clean. A percentile whose control is within 2 fps of
 60 is at the target and is not scored."""
-import json, math, statistics, sys
+import argparse, json, math, statistics, sys
 from pathlib import Path
 
 T90 = {1: 3.078, 2: 1.886, 3: 1.638, 4: 1.533, 5: 1.476, 6: 1.440, 7: 1.415, 8: 1.397, 9: 1.383, 10: 1.372,
@@ -20,9 +20,15 @@ def t90(df):
     return T90[max(k for k in T90 if k <= df)] if df >= 1 else float("inf")
 
 
-def main(argv):
-    phase = argv[argv.index("--phase") + 1] if "--phase" in argv else "walk"
-    runs, off, on = Path(argv[0]), argv[1], argv[2]
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="harness.py accept", description=__doc__.split("\n\n")[0],
+                                 epilog=__doc__.split("\n\n", 2)[2], formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("runs", type=Path, metavar="RUNS_DIR", help="a batch folder (runs/ab-...) with one folder per run")
+    ap.add_argument("off", metavar="CONTROL_PREFIX", help="label prefix of the control runs (route-off-)")
+    ap.add_argument("on", metavar="CHANGE_PREFIX", help="label prefix of the runs with the change (route-on-)")
+    ap.add_argument("--phase", default="walk", help="the phase scored (default walk)")
+    a = ap.parse_args(argv)
+    phase, runs, off, on = a.phase, a.runs, a.off, a.on
     res = {p.parent.name: json.loads(p.read_text()) for p in runs.glob("*/result.json")}
     pairs = sorted((n[len(off):], n, on + n[len(off):]) for n in res if n.startswith(off) and on + n[len(off):] in res)
     if not pairs:
@@ -50,3 +56,6 @@ def main(argv):
     print("ACCEPTED" if ok else "NOT ACCEPTED")
     return 0 if ok else 1
 
+
+if __name__ == "__main__":
+    sys.exit(main())

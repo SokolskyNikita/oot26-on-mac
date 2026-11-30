@@ -1,5 +1,5 @@
 """cmpstage.py STAGE DIR_A DIR_B: per shader, compare the GPU program of one stage (vertex, fragment, compute, mesh,
-object...) in the binary archives of two directories. Copy of cmpgpu.py with the stage section name as a parameter.
+object...) in the binary archives of two directories.
 STAGE "list" prints the stage tags found in DIR_A's first archive."""
 import re,os,struct,sys,collections
 def sections(path):

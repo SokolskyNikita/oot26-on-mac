@@ -149,7 +149,7 @@ step_install() {
   ditto "$app" "$dest"
   say "installed $dest"
   # A new build's first boot can be cold (minutes of shader compiles): have it now, not in a measurement.
-  local warm="python3 $HERE/tools/harness/harness.py warm"
+  local warm="$HERE/tools/harness/harness.py warm"   # its own shebang (uv) brings pillow and numpy
   if [ "${OOT26_NO_WARM:-}" = 1 ]; then
     say "no warm-up boot (OOT26_NO_WARM=1); before measuring, run: $warm"
   else

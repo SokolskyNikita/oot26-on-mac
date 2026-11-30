@@ -24,7 +24,7 @@ build and what was tried: [TRACKER.md](TRACKER.md). What is wrong with it: [KNOW
    judgment applies to a Lichii that holds no lock: leave one the owner of the machine is using, stop a leftover
    with `kill -9`.
 3. **Input goes through Lichii's debug server or sloperinaGZ's remote control.** Inside a run the harness sends
-   buttons and sticks with the debug server's `input` and `input_sequence` calls (`tools/harness/dbg.py`); a held
+   buttons and sticks with the debug server's `input` and `input_sequence` calls (`tools/harness/debug_server.py`); a held
    game (`harness.py hold`, `play`, `check`, `each`) takes remote-control scripts with `harness.py do`. No
    controller server is needed. What each of the two can do and which to use when:
    [tools/harness/README.md](tools/harness/README.md), "The debug server and sloperinaGZ".

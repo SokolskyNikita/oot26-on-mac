@@ -2,9 +2,9 @@
 """shotwatch.py OUT_DIR [--hz 10] [--min-white 0.5] [--min-vivid 0 (off)] [--ref-s 30] [--seconds N]
              [--min-frame 1500] [--on-bad]
 
-Watches a running Lichii for a wrong picture. Asks the frame hook (../harness/hook.m, UDP 127.0.0.1:26799) for a
+Watches a running Lichii for a wrong picture. Asks the frame hook (../harness/frame_hook.m, UDP 127.0.0.1:26799) for a
 window capture --hz times a second, scores each one, and keeps only the captures whose scene has at least
---min-white percent clipped-white pixels or --min-vivid percent bright saturated pixels (persist.picture_metrics:
+--min-white percent clipped-white pixels or --min-vivid percent bright saturated pixels (picture_score.picture_metrics:
 a clean Kokiri Forest scene scores 0.0 white, the canopy-shard picture of 2026-11-19 scored 2.6-2.8). Every capture
 gets a line in OUT_DIR/shots.csv (wall time, presented frame, white %, vivid %, kept), so the timeline is there even
 for the captures that were thrown away. One reference capture is kept every --ref-s seconds whatever it scores.
@@ -20,8 +20,8 @@ from pathlib import Path
 
 HARNESS = Path(__file__).resolve().parents[1] / "harness"
 sys.path.insert(0, str(HARNESS))
-import persist  # noqa: E402
-import dbg  # noqa: E402
+import picture_score  # noqa: E402
+import debug_server as dbg  # noqa: E402
 
 from frameclock import hook  # noqa: E402  (the frame hook's client)
 
@@ -54,7 +54,7 @@ def main():
             boot += 1                                     # the frame count started again: another Lichii
         last_frame = frame
         try:
-            m = persist.picture_metrics(tmp)
+            m = picture_score.picture_metrics(tmp)
         except Exception as e:                            # a half-written or odd capture: skip it
             csv.write(f"{t0:.3f},{frame},,,{ms:.0f},error {type(e).__name__}\n"); continue
         bad = frame >= min_frame and (m["clipped_pct"] >= min_white or (min_vivid > 0 and m["vivid_pct"] >= min_vivid))

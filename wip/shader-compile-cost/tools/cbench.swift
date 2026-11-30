@@ -1,4 +1,4 @@
-// cbench: cold compile timing of compute (kernel) MSL, same compile options as ../bench.swift.
+// cbench: cold compile timing of compute (kernel) MSL, same compile options as bench.swift.
 // Usage: MTL_SHADER_CACHE_SIZE=0 cbench [-reps R] [-q] [-licm] [-archive PATH] CS.metal...
 // Per file: makeLibrary(source:) (MSL -> AIR) and makeComputePipelineState(descriptor:) (AIR -> GPU code).
 // Each compile gets a fresh entry-point name so nothing is reused.

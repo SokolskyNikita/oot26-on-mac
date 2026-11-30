@@ -1,6 +1,7 @@
-"""Trace the jumpslash code live through Lichii's GDB stub (use_gdbstub=true, port 6543).
+"""Trace the jumpslash code live through Lichii's GDB stub (use_gdbstub=true, port 6543). Its breakpoints (BREAKS)
+are the jumpslash work's; another study edits BREAKS or adds its own with "bp NAME OFFSET".
 
-    PYTHONPATH="$(lldb -P)" /usr/bin/python3 jsdbg.py LOGFILE
+    PYTHONPATH="$(lldb -P)" /usr/bin/python3 bp_logger.py LOGFILE
 
 Design, from reading Lichii's stub (src/core/hle/kernel/physical_core.cpp, arm/dynarmic/arm_dynarmic_64.cpp):
 - Software breakpoints are the stub's clean path (the thread context is saved and rewound). Watchpoints drop the
@@ -99,8 +100,11 @@ def lldb_cmd(c):
 
 wait_stopped(5)
 out, _ = lldb_cmd("process plugin packet monitor get info")
-text = bytes.fromhex(re.search(r"response: ([0-9a-f]+)", out).group(1)).decode()
-base = int(re.search(r"(0x[0-9a-f]+) - 0x[0-9a-f]+ Owl\.nss", text).group(1), 16)
+m = re.search(r"response: ([0-9a-f]+)", out)
+m = m and re.search(r"(0x[0-9a-f]+) - 0x[0-9a-f]+ Owl\.nss", bytes.fromhex(m.group(1)).decode(errors="replace"))
+if not m:
+    raise SystemExit(f"jsdbg: the stub's \"get info\" answer names no Owl.nss module, so main's address is unknown: {out[:300]!r}")
+base = int(m.group(1), 16)
 emit(event="attached", main=hex(base))
 
 
@@ -328,7 +332,7 @@ def dump_fault(t):
              code_corrupted=bool(ref and code and ref != code))
 
 
-lldb_cmd(f"log enable -f {os.path.dirname(os.path.abspath(sys.argv[1]))}/gdbremote.log gdb-remote packets")   # packet trace, beside the log
+lldb_cmd(f'log enable -f "{os.path.dirname(os.path.abspath(sys.argv[1]))}/gdbremote.log" gdb-remote packets')   # packet trace, beside the log
 t0 = time.time()
 _ev = lldb.SBEvent()
 while listener.GetNextEvent(_ev):      # drop the attach stop event

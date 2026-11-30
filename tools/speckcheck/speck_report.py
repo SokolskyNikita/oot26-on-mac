@@ -15,7 +15,10 @@ for arg in sys.argv[1:]:
         for name, b in (j.get("at_end") or {}).items():
             if "frames" not in b:
                 continue
+            if "over" not in b:          # a burst that took no screenshot
+                print(f"{f.parent.parent.name[3:]} {j['label']:<32} {name:<10} {b.get('error', 'no frames')}")
+                continue
             over = b.get("over")
             verdict = b.get("verdict") or ("specks" if over * 2 > b["frames"] else "clean" if over == 0 else "mixed")
             print(f"{f.parent.parent.name[3:]} {j['label']:<32} {name:<10} {over:>3}/{b['frames']:<3} "
-                  f"{b.get('mean_pct', 0):6.3f} %  {verdict:<7} {b.get('via', 'server'):<7} {app} {what or ''}")
+                  f"{b.get('mean_pct', 0):6.3f} %  {verdict:<7} {b.get('via', 'server'):<7} {app} {where} {what or ''}")

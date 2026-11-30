@@ -136,11 +136,12 @@ def check(dr, m):
         for name, _ in RULES:
             yield name, "n/a", "no graphics pipeline was bound in this command buffer", "", "", True
         return
+    discard_undefined = None
     try:
         discard = dr.discard()
     except Undefined as e:
         discard = False
-        yield "scissor", "differ", f"request undefined: {e}", "", "", True
+        discard_undefined = f"request undefined: {e}"
     cls, why_unknown = None, None
     try:
         cls, why_unknown = dr.primitive_class()
@@ -231,6 +232,8 @@ def check(dr, m):
     yield run("viewport", viewport, None if p.get("vs") == "1" else "no viewport state")
 
     def scissor():
+        if discard_undefined:
+            return ("differ", discard_undefined, "", "", True)
         try:
             cull_both = cls == TRIANGLES and int(dr.get(DYN_CULL_MODE, "cull", SET["cull"])) == 3
         except Undefined:

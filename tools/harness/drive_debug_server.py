@@ -12,7 +12,7 @@ keep=True leaves the last step's buttons and sticks on until the next seq() or r
 Here the steps go to `input_sequence`, which adds them to player 1's state by presented frame: they reach the
 game as a controller's would, so they also work sloperinaGZ's own button binds (hotkey()).
 """
-import dbg
+import debug_server as dbg
 
 NAME = "dbg"
 

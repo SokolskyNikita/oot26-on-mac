@@ -18,7 +18,7 @@ topologies, so a mesh draw inherited whatever cull mode the previous draw left. 
 `3e64dc9496175ce8`, MSL `d7cb57fc05f30840`) ran with back-face culling the game never asked for, while their pre-pass
 (`a1bc03c341c8279c`) did not. Emulated mesh programs are ordinary triangle pipelines, which hid it.
 
-**Fix** (`MVKPipeline.mm` only; the same patch as `patches/upstream/moltenvk-mesh-cull-mode.patch`): a mesh pipeline
+**Fix** (`MVKPipeline.mm` only; [patches/moltenvk/0010-…](../../patches/moltenvk/0010-mesh-apply-the-pipeline-s-cull-mode-to-mesh-draws.patch)): a mesh pipeline
 takes its topology from the mesh shader's declared output primitive (`OpExecutionMode` OutputPoints /
 OutputLinesEXT / OutputTrianglesEXT) and drops the dynamic PrimitiveTopology / PrimitiveRestartEnable flags.
 

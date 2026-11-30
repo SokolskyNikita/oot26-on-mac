@@ -74,7 +74,7 @@
  },
  {
   "label": "shards-jit",
-  "desc": "JIT, same MoltenVK (the app-hvfrace-base test app was deleted: rebuild it or use app-mvkp2901)",
+  "desc": "JIT reference, the pinned app: how often does the foliage come out as coloured shards?",
   "app": "${REPO}/build/app/lichii.app",
   "phase_frames": 120,
   "stand_frames": 60,

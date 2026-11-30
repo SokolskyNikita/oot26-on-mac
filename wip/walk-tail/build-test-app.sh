@@ -70,7 +70,9 @@ for rel in sorted(set(rels) | set(users)):
     a[1:1] = ["-I", over + "/src", "-iquote", os.path.dirname(orig)]
     print("cd " + shlex.quote(e["directory"]) + " && " + shlex.join(a))
 PY
-n=0; while IFS= read -r line; do n=$((n + 1)); ( nice -n 19 sh -c "$line" > "$WORK/obj/job$n.log" 2>&1 || echo "$n" >> "$WORK/cc.failed" ) & done < "$WORK/cc.list"; wait
+# at most 5 compilers at a time: the Mac stays usable
+n=0; while IFS= read -r line; do n=$((n + 1)); printf '%s\0%s\0' "$n" "$line"; done < "$WORK/cc.list" |
+  xargs -0 -n 2 -P 5 sh -c 'nice -n 19 sh -c "$2" > "$0/obj/job$1.log" 2>&1 || echo "$1" >> "$0/cc.failed"' "$WORK"
 [ ! -e "$WORK/cc.failed" ] || { log "compile failed:"; grep -h 'error' "$WORK"/obj/job*.log | head -12; exit 1; }
 log "compiled $(ls "$WORK"/obj/*.o | wc -l | tr -d ' ') Lichii files"
 
@@ -146,8 +148,10 @@ codesign --force --sign - "$app/Contents/Frameworks/libMoltenVK.dylib" 2>> "$WOR
 /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier io.github.zortos293.lichii.p99probe' "$app/Contents/Info.plist"
 found=0
 SWITCHES=0
+strings -a "$app/Contents/MacOS/lichii" "$app/Contents/Frameworks/libMoltenVK.dylib" > "$WORK/strings.txt"
 for sw in MVK_FRAMEPROF_DUMP_MS EDEN_NX2_GUEST_THREAD_STATS_SLOW_MS DYNARMIC_FASTMEM_PATCH EDEN_NX2_FASTMEM_NO_RECOMPILE EDEN_NX2_GPU_THREAD_PRIO EDEN_NX2_GPUWAIT_SPIN_US EDEN_NX2_SYNC_PAYLOAD_RELEASE; do
-  if strings -a "$app/Contents/MacOS/lichii" "$app/Contents/Frameworks/libMoltenVK.dylib" | grep -qx "$sw"; then found=$((found + 1)); fi; SWITCHES=$((SWITCHES + 1)); if ! strings -a "$app/Contents/MacOS/lichii" "$app/Contents/Frameworks/libMoltenVK.dylib" | grep -qx "$sw"; then log "switch $sw is not in the app"; fi
+  SWITCHES=$((SWITCHES + 1))
+  if grep -qx "$sw" "$WORK/strings.txt"; then found=$((found + 1)); else log "switch $sw is not in the app"; fi
 done
 log "assembled $app: $found of $SWITCHES switches present"
 log "  lichii      $(shasum "$app/Contents/MacOS/lichii" | cut -c1-12) (pinned $(shasum "$PINNED/Contents/MacOS/lichii" | cut -c1-12))"

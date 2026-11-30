@@ -14,7 +14,8 @@ before is put back byte for byte.
   --reuse       keep a fault library that is already built
 
 Fault libraries go to runs/faults/<name>/libMoltenVK.dylib, recordings to runs/fault-<name>.*, and each fault's
-full report to runs/fault-<name>.check.txt. TRACE and EDEN_CLI pass through to record.sh.
+full report to runs/fault-<name>.check.txt. TRACE (required: the .lxtrace to replay) and EDEN_CLI pass through to
+record.sh; both are checked before anything is built.
 Do not run while anything else builds in that MoltenVK tree. Exit status 1 if a fault goes undetected.
 """
 import hashlib
@@ -84,6 +85,14 @@ def main(argv):
     out_root = os.path.join(RUNS, "faults")
     os.makedirs(out_root, exist_ok=True)
 
+    trace = os.environ.get("TRACE", "")
+    cli = os.environ.get("EDEN_CLI", os.path.join(HERE, "..", "..", "build/src/lichii/build/release/bin/eden-cli"))
+    for what, path in (("TRACE", trace), ("EDEN_CLI", cli), ("vkspy", os.path.join(HERE, "vkspy/libvkspy.dylib")),
+                       ("mtlspy", os.path.join(HERE, "mtlspy/libmtlspy.dylib")), ("MoltenVK library", lib)):
+        if not path or not os.path.exists(path):
+            print(f"{what}: {path or 'not set'} does not exist. Nothing was changed.")
+            return 2
+
     original = open(source).read()
     for name, _rule, _what, pattern, _new in faults:
         n = len(re.findall(pattern, original))
@@ -137,7 +146,12 @@ def main(argv):
                 rows.append(tuple(f[k] for k in keep))
         return rows
 
-    subprocess.run([os.path.join(HERE, "record.sh"), "fault-none", saved], capture_output=True, text=True)
+    if os.path.exists(os.path.join(RUNS, "fault-none.state.log")):
+        os.remove(os.path.join(RUNS, "fault-none.state.log"))
+    rec = subprocess.run([os.path.join(HERE, "record.sh"), "fault-none", saved], capture_output=True, text=True)
+    if not os.path.exists(os.path.join(RUNS, "fault-none.state.log")):
+        print(f"recording with the unfaulted library failed (exit {rec.returncode}): {(rec.stdout + rec.stderr).strip()[-500:]}")
+        return 2
     baseline = metal_values("fault-none")
     undetected = []
     print(f"\n{'fault':<27}{'must break':<11}{'result':<10}draws reported per rule")
@@ -147,7 +161,13 @@ def main(argv):
             print(f"{name:<27}{rule:<11}{'NOT BUILT':<10}")
             continue
         label = f"fault-{name}"
-        subprocess.run([os.path.join(HERE, "record.sh"), label, built[name]], capture_output=True, text=True)
+        if os.path.exists(os.path.join(RUNS, label + ".state.log")):
+            os.remove(os.path.join(RUNS, label + ".state.log"))   # an earlier run's log must not stand in for this one
+        rec = subprocess.run([os.path.join(HERE, "record.sh"), label, built[name]], capture_output=True, text=True)
+        if not os.path.exists(os.path.join(RUNS, label + ".state.log")):
+            undetected.append(name)
+            print(f"{name:<27}{rule:<11}{'NO RECORD':<10}record.sh exit {rec.returncode}", flush=True)
+            continue
         chk = subprocess.run([sys.executable, os.path.join(HERE, "statecheck.py"), os.path.join(RUNS, label)], capture_output=True, text=True)
         open(os.path.join(RUNS, label + ".check.txt"), "w").write(chk.stdout + chk.stderr)
         differ = {}

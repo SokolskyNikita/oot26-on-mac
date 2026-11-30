@@ -7,9 +7,9 @@ import struct, sys, os, json, collections
 
 KINDS = {1: 'Program', 2: 'Graphics', 3: 'Compute', 4: 'Tombstone', 5: 'Used', 6: 'Migrated',
          7: 'DeviceIdentity', 8: 'GraphicsBinary', 9: 'ComputeBinary'}
-# Shader::Stage in Lichii: VertexA=0? see shader_recompiler/stage.h
+# Shader::Stage in Lichii (src/shader_recompiler/stage.h)
 STAGES = {0: 'VertexB', 1: 'TessellationControl', 2: 'TessellationEval', 3: 'Geometry', 4: 'Fragment',
-          5: 'Compute', 6: 'VertexA'}
+          5: 'Compute', 6: 'VertexA', 7: 'Task', 8: 'Mesh'}
 
 
 def records(buf):
@@ -40,11 +40,18 @@ def program(p):
 
 
 def load(path):
+    """The live records as {(kind, key): payload}, and a count of every record in the file by kind.
+    As in Lichii's ParseLog: the latest record of a (kind, key) wins, and a tombstone, whose u16 payload
+    names a kind, removes the earlier record of that kind with its key."""
     buf = open(path, 'rb').read()
     latest = {}
     counts = collections.Counter()
     for kind, flags, key, off, payload in records(buf):
         counts[KINDS.get(kind, kind)] += 1
+        if kind == 4:
+            if len(payload) == 2:
+                latest.pop((struct.unpack('<H', payload)[0], key), None)
+            continue
         latest[(kind, key)] = payload
     return latest, counts
 

@@ -1,4 +1,7 @@
 # variants.py: write the MSL variants the Metal compile-time checks use, into out/.
+# Run from the folder that holds out/. Inputs: out/F.metal, one fragment shader's MSL as MoltenVK dumps it
+# (MVK_CONFIG_SHADER_DUMP_DIR), and out/f_opt.metal, the same shader's SPIR-V after `spirv-opt -O`, converted with
+# SPIRV-Cross. Writes out/F_*.metal, out/T_*.metal and out/R_natural.metal, for `mtlx --libonly`.
 import re, random
 src = open('out/F.metal').read()
 opt = open('out/f_opt.metal').read()

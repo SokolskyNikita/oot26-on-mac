@@ -91,7 +91,6 @@ variants = {"mem-s6": body(), "mem-s6-notail": body(tail=False), "mem-v": body("
 
 def apply(fn_text):
     s = src[:a] + fn_text.replace("NAME", "_97") + src[b:]
-    n0 = s.count("gl_SubgroupInvocationID)")
     # every call site passes gl_SubgroupInvocationID last; the definition was already rewritten
     s = s.replace("gl_SubgroupInvocationID)", "gl_SubgroupInvocationID, hmS, hmSg)")
     assert s.count("uint gl_SubgroupInvocationID [[thread_index_in_simdgroup]])") == 1
@@ -105,8 +104,6 @@ for name, fn in variants.items():
     open(f"{out}/{name}.metal", "w").write(apply(fn))
 
 # unit test: header (templates) + original + replacements + kernel
-hdr = src[:a]
-hdr = hdr[:hdr.index("struct cs_cbuf_block_5u")] if "struct cs_cbuf_block_5u" in hdr[:hdr.index("uint2 _97") if "uint2 _97" in hdr else len(hdr)] else hdr
 unit = src[:a] + orig_fn
 for i, (name, fn) in enumerate(variants.items()):
     unit += fn.replace("NAME", f"hm{i}")

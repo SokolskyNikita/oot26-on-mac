@@ -2,7 +2,6 @@
 build/
 # Harness and tool run data
 runs/
-tools/*/runs/
 # Tooling
 __pycache__/
 *.pyc
@@ -14,10 +13,8 @@ wip/*/local/
 tools/lldb/jsdbg.cmd
 tools/lldb/jsdbg.int
 tools/lldb/jsdbg.log
-tools/lldb/jsdbg.out
 tools/lldb/gdbremote.log
-# Harness: logs, the pause switch
-tools/harness/*.log
+# Harness: the pause switch
 tools/harness/PAUSE
 # State check: built recorder libraries
 tools/statecheck/*/*.dylib

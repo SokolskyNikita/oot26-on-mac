@@ -8,7 +8,7 @@
 #   out-LABEL/        the frames the replay rendered
 # Then compare the two logs: statecheck.py runs/LABEL
 #
-#   TRACE=path     the .lxtrace to replay (default: the Kokiri cave wall trace of 2026-11-17)
+#   TRACE=path     the .lxtrace to replay (required; README.md says how to record one)
 #   EDEN_CLI=path  a Lichii eden-cli that has --replay (default: the one `build.sh cli` makes)
 #   FRAMES=n       presents to replay (default 20)
 #
@@ -19,7 +19,7 @@ HERE=$(cd "$(dirname "$0")" && pwd); RUNS=$HERE/runs
 [ $# -ge 2 ] || { sed -n '2,16p' "$0"; exit 2; }
 LABEL=$1; REAL=$2; shift 2
 case "$LABEL" in ""|*/*|.*) echo "bad label: $LABEL" >&2; exit 2;; esac
-TRACE=${TRACE:-$HERE/../harness/runs/ab-20261117-221356/specks-gpu-trace/dumps/trace-1794982438-001.lxtrace}
+[ -n "${TRACE:-}" ] || { echo "TRACE=path to a .lxtrace is required" >&2; exit 2; }
 EDEN_CLI=${EDEN_CLI:-$HERE/../../build/src/lichii/build/release/bin/eden-cli}
 for f in "$REAL" "$TRACE" "$EDEN_CLI" "$HERE/vkspy/libvkspy.dylib" "$HERE/mtlspy/libmtlspy.dylib"; do
     [ -e "$f" ] || { echo "missing: $f" >&2; exit 1; }

@@ -1,3 +1,5 @@
+"""opts.py BFSHA SM N: dumps shading model SM's record of an unpacked .bfsha and its first N+1 static and dynamic
+option records."""
 import sys, struct, mmap, collections
 f=open(sys.argv[1],'rb'); d=mmap.mmap(f.fileno(),0,access=mmap.ACCESS_READ)
 u8=lambda a:d[a]; u16=lambda a:struct.unpack_from('<H',d,a)[0]; i16=lambda a:struct.unpack_from('<h',d,a)[0]; u32=lambda a:struct.unpack_from('<I',d,a)[0]; u64=lambda a:struct.unpack_from('<Q',d,a)[0]

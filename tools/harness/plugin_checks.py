@@ -2,7 +2,7 @@
 """Pass/fail checks of sloperinaGZ's remote control against the game the harness holds (`harness.py check` runs this).
 
     ./harness.py check [NAME ...]     # boots, holds, runs them, stops; or against a held game:
-    python3 checks.py [NAME ...]      # default: every check, in order; exit 0 only if all pass
+    python3 plugin_checks.py [NAME ...]      # default: every check, in order; exit 0 only if all pass
                                       # pending_warp and running_cutscene run only when named
 
 Each check sends scripts through sloperinaGZ's host client (tools/remote.py of the sloperina clone, or the one
@@ -23,18 +23,13 @@ S = None  # the held game (session.attach()), set by main()
 
 
 def run(*lines, timeout=40):
-    """Send a script; returns its result texts ("<line> ok ...") and checks that it ended."""
-    results, ended = S.remote().send(S.sd, list(lines), timeout, show=lambda s: None)
-    assert ended, f"script did not end: {lines}"
-    return [text for _, text in results]
+    """Send a script (Session.do); returns its result texts ("<line> ok ..."); raises when it did not end."""
+    return S.do(*lines, timeout=timeout, check=False)
 
 
 def ok(*lines, timeout=40):
     """The same, and every line must have come back ok."""
-    texts = run(*lines, timeout=timeout)
-    bad = [t for t in texts if re.match(r"\d+ err ", t)]
-    assert not bad, f"{bad} from {lines}"
-    return texts
+    return S.do(*lines, timeout=timeout)
 
 
 def statuses(texts):

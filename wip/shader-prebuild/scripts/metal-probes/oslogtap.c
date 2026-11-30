@@ -1,6 +1,6 @@
 // oslogtap.dylib: interposes _os_log_impl and prints, to stderr, every os_log message from Metal whose format
 // contains "compil", with %@ / %s arguments decoded in-process (so <private> values are visible).
-// Use: DYLD_INSERT_LIBRARIES=./oslogtap.dylib MTL_LOG_COMPILE_STATS=3 ./mcdiag ...
+// Use: DYLD_INSERT_LIBRARIES=./oslogtap.dylib MTL_LOG_COMPILE_STATS=2 ./mcdiag ...
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>

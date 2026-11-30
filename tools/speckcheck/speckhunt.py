@@ -20,24 +20,13 @@ Each step is one of:
 """
 import json
 import shutil
-import socket
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(1, str(Path(__file__).resolve().parents[1] / "harness"))
 import whitecount  # noqa: E402
-
-
-HOOK_PORT = 26799  # the frame hook's port, as in ../harness/frameclock.py
-
-
-def hook(cmd):
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); sock.settimeout(5)
-    sock.sendto(cmd.encode(), ("127.0.0.1", HOOK_PORT))
-    try:
-        return sock.recvfrom(4096)[0].decode()
-    except socket.timeout:
-        return ""
+from frameclock import hook  # noqa: E402  (the frame hook's client)
 
 
 def record(d, files):

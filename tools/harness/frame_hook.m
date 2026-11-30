@@ -1,15 +1,18 @@
-// libverifyhook.dylib: loaded into Lichii with DYLD_INSERT_LIBRARIES by harness.py. Two jobs, no window focus needed:
+// libverifyhook.dylib: loaded into Lichii with DYLD_INSERT_LIBRARIES by the harness (engine.py). Three jobs, no window
+// focus needed:
 //
 // 1. Frame clock. Swizzles -[CAMetalLayer nextDrawable] (MoltenVK takes one drawable per presented swapchain image)
 //    and appends the time of each call, as uint64 nanoseconds of CLOCK_UPTIME_RAW, to $VERIFY_DIR/frames.bin.
-//    The frame count is what run.py schedules inputs and screenshots by, so a route lasts the same number of game
-//    frames on a fast build and a slow one.
+//    The frame count is what the harness (frameclock.py) times phases, inputs and screenshots by, so a route lasts the
+//    same number of presented frames on a fast build and a slow one.
 // 2. Screenshots. A process may capture its own windows without the Screen Recording permission, so this captures
 //    Lichii's main window (CGWindowListCreateImage on our own window id) while it sits behind other windows.
+// 3. The window title: a suffix that says which session, run, attempt and step this is.
 //
 // Control: UDP 127.0.0.1:$VERIFY_PORT, one command per datagram, one reply:
 //   count        -> "<frames so far>"
 //   shot <path>  -> "ok <frame> <w>x<h>" after writing a PNG at <path>, or "err <why>"
+//   title <text> -> "ok", after setting the main window's title to "Lichii | <build> ‖ <text>"
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>
 #import <ImageIO/ImageIO.h>

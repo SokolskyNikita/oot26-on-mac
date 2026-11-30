@@ -1,3 +1,5 @@
+"""scan_metal_strings.py REGEX: loads Metal in Python (no device) and prints the C strings (__cstring, __oslogstring,
+__const) of every loaded image whose path matches REGEX, e.g. python3 scan_metal_strings.py 'Metal|CoreFSCache'."""
 import ctypes, re, struct, sys
 ctypes.CDLL('/System/Library/Frameworks/Metal.framework/Metal')
 d = ctypes.CDLL(None)

@@ -1,5 +1,6 @@
 // Standalone MTLBinaryArchive probe. Usage: batest <mode> <seed> <dir>
-// modes: make (compile, collect into archive, serialise), noarch (control), arch (lookup from archive)
+// modes: make (compile, collect into archive, serialise), noarch (control), arch (lookup from archive),
+// fromfile, dup, fileonly, bytesonly, addfunc (see the case comments below)
 import Metal
 import Foundation
 

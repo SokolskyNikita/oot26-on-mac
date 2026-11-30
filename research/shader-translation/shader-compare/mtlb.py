@@ -1,3 +1,5 @@
+"""mtlb.py: index the functions of the metallibs in ./mtlb/*.metallib (each one library cut out of Apple's Metal cache,
+libraries.data) into mtlb_index.json: file, name, function type, bitcode offset and size."""
 import struct,sys,glob,collections,json
 def parse(b):
     # header: magic(4) ... offsets at 0x18: funclist off,size; pubmd off,size; privmd off,size; bitcode off,size

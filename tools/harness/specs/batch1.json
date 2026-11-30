@@ -1,8 +1,8 @@
 [
- {"label": "base", "repeat": 2},
- {"label": "server-off", "server": false},
- {"label": "poll30", "poll_hz": 30},
- {"label": "cpu-accurate", "cfg": {"cpu_accuracy": 1}},
- {"label": "docked", "cfg": {"use_docked_mode": 1}},
- {"label": "hvf", "cfg": {"cpu_backend": 2}}
+ {"label": "base", "repeat": 2, "desc": "Check frame time at the Kokiri spawn and on the walk with default settings"},
+ {"label": "server-off", "server": false, "desc": "Check frame time with Lichii's debug server off"},
+ {"label": "poll30", "poll_hz": 30, "desc": "Check the cost of reading Link's position from memory 30 times a second during the stand after the walk"},
+ {"label": "cpu-accurate", "cfg": {"cpu_accuracy": 1}, "desc": "Check frame time with CPU accuracy Accurate instead of Auto"},
+ {"label": "docked", "cfg": {"use_docked_mode": 1}, "desc": "Check frame time in docked mode instead of handheld"},
+ {"label": "hvf", "cfg": {"cpu_backend": 2}, "desc": "Check frame time with the Hypervisor CPU backend instead of the JIT"}
 ]

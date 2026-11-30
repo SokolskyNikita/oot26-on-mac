@@ -1,3 +1,6 @@
+"""sig.py [CACHE.bin]: signatures (interpolated inputs, texture use, opcode counts) of every cached fragment program
+and of every fragment shader in ./msl/*.metal (one MoltenVK-generated MSL source per file), pickled to sigs.pkl as
+(guest by unique hash, MSL by file) for matching the two."""
 import sys,os,struct,re,collections,glob,pickle
 sys.path.insert(0,__import__('os').path.join(__import__('os').path.dirname(__import__('os').path.abspath(__file__)), '..', '..', '..', 'tools', 'compile-time'))
 import lichii_cache as lc
@@ -18,7 +21,7 @@ def msl_sig(s):
     tex=collections.Counter(re.findall(r'spvDescriptorSet0\.(fs_tex\w+?)\.(?:sample|read|gather)',body))
     return frozenset(ipa),tex,body.count('\n')
 if __name__=='__main__':
-    latest,_=lc.load(os.path.expanduser('~/.cache/lichii/shader/0400486024dec000/lichii-cache.v2.bin'))
+    latest,_=lc.load(sys.argv[1] if len(sys.argv)>1 else os.path.expanduser('~/.cache/lichii/shader/0400486024dec000/lichii-cache.v2.bin'))
     G={}
     for (k,key),v in latest.items():
         if k==1:
@@ -29,8 +32,4 @@ if __name__=='__main__':
         s=open(f,errors='replace').read()
         if re.search(r'^fragment ',s,re.M): M[f]=msl_sig(s)
     pickle.dump((G,M),open('sigs.pkl','wb'))
-    # example
-    f='msl/0542.metal'; print(sorted(M[f][0]), M[f][1], M[f][2])
-    cand=[(h,g) for h,(g,p) in G.items() if g[0]==M[f][0]]
-    print(len(cand))
-    for h,g in cand[:6]: print(f'{h:016x}',{hex(k):v for k,v in g[1].items()}, sum(g[2].values()))
+    print('fragment programs',len(G),'fragment MSL sources',len(M))

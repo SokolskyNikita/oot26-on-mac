@@ -68,10 +68,20 @@ def plan(spec, config):
 
     if spec.get("cold_metal_cache"):
         add("set the app's Metal cache aside (cold boot)", "spec")
+    if spec.get("cfg"):
+        add(f"config over the master: {', '.join(f'{k}={str(v).lower() if isinstance(v, bool) else v}' for k, v in spec['cfg'].items())}", "spec")
+    if spec.get("jsdbg") and p != "boot":
+        add("attach the lldb logger once the guest waits for it (jsdbg)", "spec")
     add("boot to the title screen", "profile")
     if p == "boot":
         add("stop", "profile")
         return steps
+    if spec.get("driver"):
+        add(f"drive through {'sloperinaGZ' if spec['driver'] == 'sloperina' else 'the debug server'}", "spec")
+    elif p == "measure":
+        add("drive through the debug server", "default")
+    else:
+        add("drive through sloperinaGZ when the data root has it, else the debug server", "default")
     save, ssrc = pick("save")
     default_save = save == config.get("save")
     add(f"load save {save}", ssrc)
@@ -84,6 +94,8 @@ def plan(spec, config):
             return steps
     quiet, qsrc = pick("settle_s", 3, config_key=False)
     add(f"settle (no pipeline build for {quiet} s)", qsrc)
+    if spec.get("jsdbg") == "arm":
+        add("arm the logger's breakpoints", "spec")
     for key, text in (("server_calls", "debug-server calls"), ("capture", "frame capture"), ("flicker", "flicker burst")):
         if spec.get(key):
             add(text, "spec")

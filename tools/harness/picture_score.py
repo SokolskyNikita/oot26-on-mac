@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""python persist.py BURST_DIR...: for a burst of screenshots taken while Link stands still, in how many frames is each
+"""python picture_score.py BURST_DIR...: for a burst of screenshots taken while Link stands still, in how many frames is each
 pixel clipped white?
 
 The same pixels white in every frame means a fixed cause (wrong instance, position arithmetic). Pixels that come
@@ -16,14 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "speckcheck"))
 import whitecount  # noqa: E402
 
 
-def mask(h, w):
-    keep = np.ones((h, w), bool)
-    keep[: int(0.05 * h)] = False; keep[int(0.96 * h):] = False
-    keep[: int(0.16 * h), : int(0.12 * w)] = False
-    keep[: int(0.27 * h), int(0.86 * w):] = False
-    keep[int(0.64 * h):, : int(0.24 * w)] = False
-    keep[int(0.72 * h):, int(0.74 * w):] = False
-    return keep
+mask = whitecount.hud_mask   # the scene outside the HUD, as whitecount scores it
 
 
 def persistence(d):

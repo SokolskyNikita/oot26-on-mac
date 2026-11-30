@@ -163,7 +163,7 @@ shards over the foliage. `shards-hvf-r9` (`tools/harness/runs/ab-20261118-002819
 white and pink. Each was wrong for the whole run; neighbouring boots were clean; the logs match clean runs'.
 Frame times of the corrupted runs are normal.
 
-**How often [measured]:** every Kokiri run picture of 2026-11-17/18 scored with `tools/harness/persist.py`
+**How often [measured]:** every Kokiri run picture of 2026-11-17/18 scored with `tools/harness/picture_score.py`
 `picture_metrics`: Hypervisor after the swap to the #2901 + cull-fix MoltenVK 2 of 26; JIT after the swap 0 of
 15; Hypervisor before the swap 0 of 9 (too few to clear anything). The JIT half of the dedicated check
 (`shards-jit`, 10 boots planned) stopped after one clean boot.
@@ -232,7 +232,7 @@ against. So every patch here was made against "the series from 0001 on", and all
 | `scripts/make-final.py OUTDIR` | Generates 03 from the pristine files of `build/src/lichii` + the experiments patch + 01 + 02 | Reproduces `patches/03-hvf-final.patch` byte for byte (checked 2026-11-19, with the files' times set to the ones in 03's headers) |
 | `scripts/build-final.sh [BUILD [NAME]]` | Builds `build/hvf/app-NAME/lichii.app` from 03 by recompiling two `.cpp` files into a copy of a build tree's `libcore.a` and relinking; never touches the source or the build tree | Needs `build/src/lichii/BUILD/compile_commands.json` (default `build/release`, made by `./build.sh`) and the pinned app |
 | `scripts/build-apps.sh` | Builds the race test apps (`build/hvf/app-hvfrace-base/-diag/-fix/-fast`) the same way | Same, `build/release` only |
-| `tools/harness/persist.py` | Per-pixel persistence of white over a burst; `picture_metrics(png)`: `clipped_pct`, `vivid_pct`, `corrupt` (clipped > 15 % or vivid > 0.15 %) | Used by the harness on every run |
+| `tools/harness/picture_score.py` | Per-pixel persistence of white over a burst; `picture_metrics(png)`: `clipped_pct`, `vivid_pct`, `corrupt` (clipped > 15 % or vivid > 0.15 %) | Used by the harness on every run |
 | `scripts/hvf-interp-test/` | Interpreter-vs-CPU differential test (`run.sh N SEED`; needs `LICHII=` a built tree) | Its copy of the `DC ZVA`/`ST1` code must track `arm_hvf.cpp` |
 | `specs/*.json` | Harness specs: `hvfrace`, `hvffast`, `final-tune` (section 3 batch), `shards-rate`, `read-path`, `walk5`, `wall`, `kokiri-debug`, `resave` | Apps are `${REPO}/build/hvf/app-NAME/lichii.app` or, for the JIT reference that was `app-mvkp2901`, the pinned app `${REPO}/build/app/lichii.app` |
 
@@ -284,7 +284,7 @@ right after the load), `"hold": true` / `hold_max_s` (hold the game for manual d
 from `tools/speckcheck/speckhunt.py`), `leash_m` (turn round when that far from the start, for long walks; never
 run), and for every run a `picture` score in `result.json` plus `on_corrupt` steps that run only on a corrupted
 boot (`on_corrupt` has never triggered; the score rated the two smoke runs of 2026-11-19 clean). Each option is off
-unless a spec sets it. `measure.py` imports `persist` from its own folder and `speckhunt` / `whitecount` from
+unless a spec sets it. `measure.py` imports `picture_score` from its own folder and `speckhunt` / `whitecount` from
 `tools/speckcheck/`.
 
 ## 7. Built apps and run data on disk

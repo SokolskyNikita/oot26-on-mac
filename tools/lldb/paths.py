@@ -1,8 +1,8 @@
-"""Where the logger's files are, for snap.py, ev.py and show.py.
+"""Where the logger's files are, for mark.py, events.py and tail.py.
 
 The log: $JSDBG_LOG, else jsdbg.log in the run folder of the game the harness holds (a "jsdbg" run writes it
 there), else jsdbg.log beside these scripts (the logger started by hand). The command files jsdbg.cmd and
-jsdbg.int are always beside jsdbg.py, where it reads them."""
+jsdbg.int are always beside bp_logger.py, where it reads them."""
 import os
 import sys
 from pathlib import Path

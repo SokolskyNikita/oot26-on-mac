@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import lock  # noqa: E402
 import session  # noqa: E402
 
 
@@ -17,7 +18,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 DEFAULT_APP = REPO / "build/app/lichii.app"          # the pinned build, made by ./build.sh
 MASTER_NAME = "qt-config.ini.harness-master"
-# The lldb logger (tools/lldb/jsdbg.py): only "jsdbg" runs need it, never a measurement. $OOT26_JSDBG_DIR names
+# The lldb logger (tools/lldb/bp_logger.py): only "jsdbg" runs need it, never a measurement. $OOT26_JSDBG_DIR names
 # another folder that holds one.
 JSDBG = Path(os.environ.get("OOT26_JSDBG_DIR", REPO / "tools/lldb"))
 
@@ -166,7 +167,7 @@ CONFIG = json.loads((HERE / "config.json").read_text())
 
 
 def lichii_running():
-    return subprocess.run(["pgrep", "-f", "[l]ichii.app/Contents/MacOS"], capture_output=True, text=True).stdout.split()
+    return lock.lichii_pids()
 
 
 def make_master(h, force=False):
@@ -291,6 +292,10 @@ def prepare_play(plugin):
         make_home(PLAY_HOME, with_shader_cache=True)
     h = Home(PLAY_HOME)
     tool = h.dirs["data"] / TOOL_DIR
+    missing = [f.name for f in (h.cfg, h.master) if not f.exists()]
+    if missing:                                        # a make that did not finish: the folder is there, not the root
+        raise SystemExit(f"the play root {PLAY_HOME} is incomplete (no {', '.join(missing)}): remove the folder and run "
+                         "again, and it is made again from the real folders")
     if not (tool / "subsdk9").exists() or not tool_settings(h).exists():
         raise SystemExit(f"the play root has no sloperinaGZ ({tool}): is it installed in the real folders?")
     real, private = Home().save_dir(), h.save_dir()

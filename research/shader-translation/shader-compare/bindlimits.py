@@ -17,7 +17,6 @@ for f in sorted(glob.glob(S + '/msl/*.metal')):
             elif line.startswith('sampler'): smp += n
             elif '*' in line: buf += n
             else: st[stage]['unparsed lines'] += 1
-    extra = len(re.findall(r'\[\[buffer\((\d+)\)\]\]', t))   # buffers already bound directly (the argument buffers themselves, etc.)
     c = st[stage]; c['shaders'] += 1
     ok_s = smp <= 16; ok_b = buf <= 31; ok_t31 = tex <= 31; ok_t = tex <= 128
     c['fit (16 samplers, 31 buffers, 128 textures)'] += ok_s and ok_b and ok_t

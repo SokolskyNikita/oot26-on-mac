@@ -299,14 +299,14 @@
    "level": 0,
    "owner": "harness",
    "kind": "always-on",
-   "purpose": "the end picture's corruption score (persist.picture_metrics on run-stand2.png)",
+   "purpose": "the end picture's corruption score (picture_score.picture_metrics on run-stand2.png)",
    "output": "result.json picture; run-*.png",
    "granularity": "whole run",
    "cost": "none (every harness run)",
    "settable_from": [],
    "in_pinned_build": true,
    "last_checked": "pinned build (LICHII_COMMIT a1ee50a6ef, MOLTENVK_COMMIT dc964d4011), 2026-11-19",
-   "reader": "tools/harness/persist.py",
+   "reader": "tools/harness/picture_score.py",
    "hazards": "",
    "source": "tools/harness/measure.py",
    "tier": "other"
@@ -342,7 +342,7 @@
    "last_checked": "pinned build (LICHII_COMMIT a1ee50a6ef, MOLTENVK_COMMIT dc964d4011), 2026-11-19",
    "reader": "tools/diag/frames.py",
    "hazards": "indices are presents; result.json marks index it",
-   "source": "tools/harness/hook.m",
+   "source": "tools/harness/frame_hook.m",
    "tier": "proven",
    "verdict": "The clock every figure rests on: percentiles, bands and 300-frame walk segments"
   },
@@ -1659,9 +1659,9 @@
     "setting"
    ],
    "in_pinned_build": true,
-   "last_checked": "earlier build (tools/harness/specs/debugcost2.json)",
+   "last_checked": "earlier build (run ab-20261117-192110, local run data, not tracked)",
    "reader": null,
-   "hazards": "the logger is tools/lldb/jsdbg.py; it needs the flat image of the game's main ($OOT26_MAIN_IMG)",
+   "hazards": "the logger is tools/lldb/bp_logger.py; it needs the flat image of the game's main ($OOT26_MAIN_IMG)",
    "source": "src/common/settings.h:1031",
    "tier": "other"
   },

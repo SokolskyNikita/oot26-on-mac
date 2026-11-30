@@ -249,8 +249,8 @@ def main():
     for a in rest:
         p = Path(a)
         if view == "log":
-            for r in rundir.load_runs([p]):
-                view_log(r.path)
+            for path in dict.fromkeys(r.path for r in rundir.load_runs([p])):   # one jit.bin per run folder, not per variant
+                view_log(path)
         else:
             for r in rundir.load_runs([p]):
                 view_trace(r)

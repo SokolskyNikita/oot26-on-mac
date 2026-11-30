@@ -1,6 +1,6 @@
 """Driver: sloperinaGZ's remote control. The default where the data root has the plugin.
 
-The same steps as drive_dbg.py's seq(), sent as one remote-control script ("input A for 4", "wait 4", ...): the
+The same steps as drive_debug_server.py's seq(), sent as one remote-control script ("input A for 4", "wait 4", ...): the
 plugin applies them on the game's own frame counter, so a step lasts exactly its frames of game time however long
 a frame takes to present. Script input goes to the game on top of the controller; it does not work the plugin's
 own button binds, so hotkey() still presses through the debug server.
@@ -10,7 +10,7 @@ own button binds, so hotkey() still presses through the debug server.
 """
 import re
 
-import drive_dbg
+import drive_debug_server
 
 NAME = "sloperina"
 BUTTONS = {"A": "A", "B": "B", "X": "X", "Y": "Y", "L": "L", "R": "R", "ZL": "ZL", "ZR": "ZR", "Plus": "plus",
@@ -54,4 +54,4 @@ class Driver:
     def release(self):
         self.remote.send(self.sd, ["input off"], 20, show=lambda s: None)
 
-    hotkey = staticmethod(drive_dbg.seq)
+    hotkey = staticmethod(drive_debug_server.seq)

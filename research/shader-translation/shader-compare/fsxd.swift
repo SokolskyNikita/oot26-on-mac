@@ -1,6 +1,7 @@
-// fsxd: fsx with per-variant binding form. v_<x>_d.metal binds resources directly (see mkdirect.py); others use the argument buffer.
-// Pixels are compared with the first variant of the same base name (label with _d removed).
-// fsx DIR name:math[:draws[:blend]] ... : time variants DIR/v_<name>.metal of one fragment shader full-screen and compare pixels with the first.
+// fsxd DIR [--first] name:math[:draws[:blend]] ... : time variants DIR/v_<name>.metal of one fragment shader full-screen and
+// compare their pixels. v_<x>_d.metal binds resources directly (see mkdirect.py); others use the argument buffer.
+// Pixels are compared with the first variant of the same base name (label with _d removed), or with --first, with the
+// first variant on the command line.
 import Metal
 import Foundation
 struct Buf: Decodable { let name: String; let id: Int; let kind: String; let elem: Int; let count: Int }
@@ -31,17 +32,18 @@ func compile(_ path: String, fast: Bool) -> MTLFunction? {
     do { return try dev.makeLibrary(source: s, options: o).makeFunction(name: "main0") } catch { print("compile error \(path): \(error)".prefix(600)); return nil }
 }
 setvbuf(stdout, nil, _IOLBF, 0)
-let args = Array(CommandLine.arguments.dropFirst()); let dir = args[0]
+var args = Array(CommandLine.arguments.dropFirst()); let dir = args.removeFirst()
+let firstRef = args.contains("--first"); args.removeAll { $0 == "--first" }
 let meta = try! JSONDecoder().decode(Meta.self, from: Data(contentsOf: URL(fileURLWithPath: dir + "/meta.json")))
 let vs = compile(dir + "/vs.metal", fast: false)!
 struct V { let label: String; let pso: MTLRenderPipelineState; let draws: Int; let direct: Bool; let base: String }
 var vars = [V]()
-for a in args.dropFirst() {
+for a in args {
     let p = a.split(separator: ":").map(String.init); let fast = p[1] == "fast"; let draws = p.count > 2 ? Int(p[2])! : 1; let blend = p.count > 3 && p[3] == "blend"
     guard let fs = compile(dir + "/v_\(p[0]).metal", fast: fast) else { continue }
     let d = MTLRenderPipelineDescriptor(); d.vertexFunction = vs; d.fragmentFunction = fs; d.colorAttachments[0].pixelFormat = .rgba32Float
     if blend { let c = d.colorAttachments[0]!; c.isBlendingEnabled = true; c.sourceRGBBlendFactor = .one; c.destinationRGBBlendFactor = .one; c.sourceAlphaBlendFactor = .one; c.destinationAlphaBlendFactor = .one }
-    let direct = p[0].hasSuffix("_d"); let base = (direct ? String(p[0].dropLast(2)) : p[0]) + ":" + p.dropFirst().joined(separator: ":")
+    let direct = p[0].hasSuffix("_d"); let base = firstRef ? "" : (direct ? String(p[0].dropLast(2)) : p[0]) + ":" + p.dropFirst().joined(separator: ":")
     vars.append(V(label: a, pso: try! dev.makeRenderPipelineState(descriptor: d), draws: draws, direct: direct, base: base))
 }
 let modes = ["zeros", "mixed", "hibit", "floats", "floats+hibit", "floats+ints", "signed", "signed+hibit"]

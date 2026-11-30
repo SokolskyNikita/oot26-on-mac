@@ -18,7 +18,7 @@ nxnative could replace Lichii for glitch research on the game: debugger breakpoi
 the sloperinaGZ practice mod, frame-exact repeats. Under Lichii that work runs through the harness
 ([`tools/harness`](../../tools/harness/README.md)): input through Lichii's debug server (`input`,
 `input_sequence`), sloperinaGZ remote-control scripts through `harness.py do`, and lldb on game code through a spec
-that holds the game with the GDB stub on (`"jsdbg"`). The lldb logger is [`tools/lldb/jsdbg.py`](../../tools/lldb/README.md), which carries the
+that holds the game with the GDB stub on (`"jsdbg"`). The lldb logger is [`tools/lldb/bp_logger.py`](../../tools/lldb/README.md), which carries the
 jumpslash breakpoints.
 
 **Short answer:** **wait**, but keep watching. nxnative gives lldb on game code at `main+offset`, frame-stamped
@@ -224,7 +224,7 @@ At those addresses a breakpoint lands on a branch into the patch area, not on th
 porting a breakpoint, its offset has to be checked against that file. There are other differences too:
 
 - There is no GDB stub: lldb debugs the host process itself, so the Lichii debugger setup (the harness's GDB-stub
-  spec and `jsdbg.py`) would need rewriting.
+  spec and `bp_logger.py`) would need rewriting.
 - Heap addresses will differ from Lichii's, although the project says they are stable from run to run.
 - Breakpoints stop the whole host. Its watchdogs and its GPU submission may react to long stops; that is not
   documented either way.

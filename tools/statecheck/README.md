@@ -50,19 +50,20 @@ Build once, then record and check:
 ```
 
 ```bash
-./record.sh LABEL /path/to/libMoltenVK.dylib
+TRACE=/path/to/trace.lxtrace ./record.sh LABEL /path/to/libMoltenVK.dylib
 ```
 
 ```bash
 python3 statecheck.py runs/LABEL
 ```
 
-`record.sh` needs a Lichii `eden-cli` that has `--replay` and a `.lxtrace` file. Its defaults point at a local build
-tree and at the Kokiri cave wall trace of 2026-11-17 (local, not tracked); `EDEN_CLI=path` and `TRACE=path` choose
-others, and `FRAMES=n` sets how many presents to replay (default 20). A trace is recorded with the debug server's
-`trace_record` command, which `../harness/harness.py` can call after a walk (Lichii's `docs/nx2/gpu-trace.md` describes
-the format). The replay needs no game and no emulator lock, and one run takes about
-20 seconds.
+`record.sh` needs a Lichii `eden-cli` that has `--replay` (the one `build.sh cli` makes; `EDEN_CLI=path` picks
+another) and a `.lxtrace` file, given as `TRACE=path`; it checks both before it starts. `FRAMES=n` sets how many
+presents to replay (default 20). A trace is recorded in a harness run with the debug server's `trace_record` call, for
+example as an `at_end` step `{"call": "trace_record", "params": {"seconds": 3}, "save": "trace_record"}` once the walk
+has ended at the spot ([../harness/README.md](../harness/README.md)); the saved result names the file, which lands in
+the run's dump folder (Lichii's `docs/nx2/gpu-trace.md` describes the format). A trace holds game data: keep it out of
+the repository. The replay needs no game and no emulator lock, and one run takes about 20 seconds.
 
 `statecheck.py` exits 1 if any draw differs or the logs do not join one to one. `statecheck.py --rules` prints the
 rules and the allowed differences. Everything a run writes goes to `runs/`, which git ignores.
@@ -144,7 +145,7 @@ there was nothing to detect; it is not counted as a miss. The winding and viewpo
 the replay issues (12,919), and the logs still join one to one.
 
 ```bash
-python3 selftest.py --src /path/to/MoltenVK
+TRACE=/path/to/trace.lxtrace python3 selftest.py --src /path/to/MoltenVK
 ```
 
 The tree must already be configured and built with CMake (`--build DIR`, default `build-par`). The source file is

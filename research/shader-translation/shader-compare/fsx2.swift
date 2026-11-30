@@ -1,7 +1,7 @@
-// fsx2: fsx with texture configurations.
+// fsx2: fsxd --first with texture configurations.
 //   fsx2 DIR [--reps N] [--data a,b] [--cfg c1,c2] [--fixss 0|1] name:math[:draws[:blend]] ...   (timing, interleaved)
 //   fsx2 DIR --probe [--data ..] [--cfg ..] probe0 probe1 ...                                     (per-sample coordinate stats)
-// cfgs: tinyshared (original fsx: one tiny texture per kind, shared by all slots), tiny (distinct tiny textures per slot),
+// cfgs: tinyshared (as in fsxd: one tiny texture per kind, shared by all slots), tiny (distinct tiny textures per slot),
 //       mip (2048^2 rgba8, full mips, trilinear), nomip (2048^2 rgba8, 1 level, bilinear), aniso (mip + 8x anisotropy),
 //       bc7 (2048^2 BC7 mode-6 random blocks, full mips, trilinear), astc (2048^2 ASTC 4x4 random blocks, full mips, trilinear).
 // 2D arrays get 4 layers. All non-tinyshared textures are private storage, uploaded by blit, random content per level/layer.
@@ -24,7 +24,7 @@ let meta = try! JSONDecoder().decode(Meta.self, from: Data(contentsOf: URL(fileU
 
 // ---------- textures
 var rng = RNG(s: 4242)
-func tinyShared(_ kind: String) -> MTLTexture {   // identical to fsx
+func tinyShared(_ kind: String) -> MTLTexture {   // identical to fsxd
     let d = MTLTextureDescriptor(); d.pixelFormat = .rgba8Unorm; d.usage = [.shaderRead]; d.storageMode = .shared
     switch kind { case "texture3d": d.textureType = .type3D; d.width = 32; d.height = 32; d.depth = 32
     case "texturecube": d.textureType = .typeCube; d.width = 64; d.height = 64
@@ -108,7 +108,7 @@ for a in argv {
     vars.append(V(label: a, pso: try! dev.makeRenderPipelineState(descriptor: d), draws: draws))
 }
 
-// ---------- data sets (same generator as fsx)
+// ---------- data sets (same generator as fsxd)
 let modes = ["zeros", "mixed", "hibit", "floats", "floats+hibit", "floats+ints", "signed", "signed+hibit"]
 func makeBufs(_ mode: Int) -> [MTLBuffer] {
     var r = RNG(s: 99)

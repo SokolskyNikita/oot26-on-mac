@@ -1,5 +1,6 @@
 """mkmipfix.py MSL_0625 OUTDIR: write the three variants mipfix.swift compares, from the cached Metal shader whose
-three texture samples sit behind a per-pixel condition (guest program 566f86aa1ac2ddb3; msl/0625.metal in an mtlb.py dump).
+three texture samples sit behind a per-pixel condition (guest program 566f86aa1ac2ddb3; msl/0625.metal among the MSL
+sources cut out of MoltenVK's pipeline cache, vulkan_pipelines.fork-v54.bin).
  v_asgen: as MoltenVK emits it.  v_ref: the samples hoisted out of the branch.  v_fix: gradients taken before the branch."""
 import sys
 t = open(sys.argv[1], errors='replace').read(); t = t[:t.rfind('\n}\n') + 3]; out = sys.argv[2]

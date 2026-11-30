@@ -80,7 +80,7 @@ two chunks in a row under 0.3 m apart (`rundir.Run.walk_stalls`).
 | Process environment (`env` of a harness spec, `{rd}` = the run folder) | Every switch |
 | `nx2_switches.txt` (beside the binary, and in Lichii's config folder) | Only `EDEN_NX2_*` and a short allow-list (`src/lichii/nx2_switches.h`, `LoadNx2Switches`): `EDEN_DKB_FRAME_TRACE`, `EDEN_DKB_INDIRECT_READBACK`, `EDEN_NATIVE_DRAW_CAPTURE`, `EDEN_NATIVE_DRAW_DIAGNOSTICS`, `EDEN_NATIVE_FRAME_CAPTURE`, `EDEN_NATIVE_SHADER_OVERRIDE_DIR`, `EDEN_PUNCH_HOLE`, `EDEN_STARFOX_WINDOW_TRACE`, `EDEN_VI2_MAX_RESOLUTION_MODE`, `EGLANTINE_EXPERIMENTAL_STATIC_VERTEX_REPACK`, `EGLANTINE_TEST_VERTEX_REPACK`. A variable already in the environment wins. `MVK_*`, `P60_*`, `DYNARMIC_*` and `MTL_*` can only be set in the process environment |
 | `LSEnvironment` in the app's `Info.plist` (`config/launch-env.txt`, written by `build.sh`) | Any variable, for launches through Finder, the Dock or `open`; a binary started directly, as the harness does, ignores it |
-| A debug-server call (`server_calls` in a spec, or `tools/harness/dbg.py`) | `host_timing`, `log_filter`, `frame_times`, `trace_record` / `trace_stop` / `trace_status`, `capture_frame`, `capture_bundle`, `sample` |
+| A debug-server call (`server_calls` in a spec, or `tools/harness/debug_server.py`) | `host_timing`, `log_filter`, `frame_times`, `trace_record` / `trace_stop` / `trace_status`, `capture_frame`, `capture_bundle`, `sample` |
 | A setting (`cfg` in a spec: a `qt-config.ini` key) | `record_frame_times`, `log_filter`, `flush_line`, `extended_logging`, `use_gdbstub` |
 
 The harness itself sets `MVK_P60_NO_APPNAP=1`, `EDEN_NX2_DEBUG_SERVER` and `EDEN_NX2_DEBUG_DIR={rd}/dumps` on every run.
@@ -194,7 +194,7 @@ Written in every run without a switch: Lichii's log lines, and what the harness 
 | `loadavg_before / loadavg_after` | The machine's load average around the run | result.json; whole run | none (every harness run) | result.json |
 | `fail_status / fail_log` | On an error: debug server status, the last 40 log lines and a screenshot | result.json fail_status, fail_log, fail_shot; {rd}/fail.png; whole run | none (every harness run) | result.json |
 | `settle_builds / builds` | Pipeline-build lines while settling and per phase | result.json settle_builds, builds; whole run | none (every harness run) | result.json |
-| `picture` | The end picture's corruption score (persist.picture_metrics on run-stand2.png) | result.json picture; run-*.png; whole run | none (every harness run) | tools/harness/persist.py |
+| `picture` | The end picture's corruption score (picture_score.picture_metrics on run-stand2.png) | result.json picture; run-*.png; whole run | none (every harness run) | tools/harness/picture_score.py |
 | `t_uptime / t_monotonic` | Every harness step on CLOCK_UPTIME_RAW and CLOCK_MONOTONIC_RAW (the clock table) | result.json t_uptime, t_monotonic; whole run | none (every harness run) | tools/diag/rundir.py |
 
 #### Level 1: the frame clock
@@ -274,7 +274,7 @@ runs whose frame times are not used.
 | `EDEN_NX2_GPU_TRACE` (with `EDEN_NX2_GPU_TRACE_PRESENTS`) | A GPU trace (.lxtrace: snapshot, submits, CPU writes, maps, presents) starting when <dir>/record.now appears. Hazard: 2.3 GB for 120 presents; holds game data | <dir>/trace-*.lxtrace; whole run | a recording GPU trace costs 54 ms a frame (TRACKER.md, measurement rules) | tools/speckcheck, tools/statecheck (replay with eden-cli --replay) |
 | `trace_record` (with `trace_stop`, `trace_status`) | The same GPU trace started through the debug server (in a spec: server_calls) | an .lxtrace in the debug server's dump folder; whole run | 54 ms a frame while recording (TRACKER.md) | tools/speckcheck, tools/statecheck |
 | `capture_bundle` | The Report a Bug bundle: logs, settings, screenshot, frame times, a frame capture with shaders. Hazard: holds game data | a zip; whole run | 24 MB zip in 6.6 s (research/emulator-options) | build/src/lichii/tools/nx2/bundle_index.py |
-| `use_gdbstub` | Lichii's GDB stub; the harness's jsdbg attaches lldb through it. Hazard: the logger is tools/lldb/jsdbg.py; it needs the flat image of the game's main ($OOT26_MAIN_IMG) | lldb session (jsdbg.log); whole run | about 4 ms a frame walking with a debugger attached (TRACKER.md) | - |
+| `use_gdbstub` | Lichii's GDB stub; the harness's jsdbg attaches lldb through it. Hazard: the logger is tools/lldb/bp_logger.py; it needs the flat image of the game's main ($OOT26_MAIN_IMG) | lldb session (jsdbg.log); whole run | about 4 ms a frame walking with a debugger attached (TRACKER.md) | - |
 
 #### Measurement hygiene
 

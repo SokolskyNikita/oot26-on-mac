@@ -168,7 +168,8 @@ range. Measured, `vkCreateComputePipelines` result:
 
 To rerun: `glslangValidator -V repro/t.comp -o t.spv`, `clang -I/opt/homebrew/include repro/push_set_pipeline.c -o t`,
 then `./t <path to libMoltenVK.dylib> <1 for a push set, 0 for an ordinary set>` from the folder holding `t.spv`.
-`query_push_limit.c` builds the same way and takes only the dylib path.
+`query_push_limit.c` builds the same way and takes only the dylib path. `pipeline_cache_reload.c` also builds the same
+way and takes `<dylib> <0|1> [<cache to load>|-] [<file to save the cache to>]`.
 
 Both libraries print the same seven "out of bounds" errors and the same seven "Pipeline wants to bind buffer 31..37"
 lines for the failing cases. The bug is therefore a mismatch between the two sides:

@@ -12,7 +12,7 @@ patches 0001–0005) plus the path-to-60fps fixes ([path-to-60fps](../path-to-60
 default from batch 4; MoltenVK PR #2901 and the mesh cull-mode fix from the evening of 2026-11-17; the shared JIT
 cache from 2026-11-18. Run folders named `ab-<date>-<time>` are local run data and are not tracked.
 
-All frame times are the median (p50) frame interval in ms, from the frame hook's per-present clock (`tools/harness/hook.m`), in three
+All frame times are the median (p50) frame interval in ms, from the frame hook's per-present clock (`tools/harness/frame_hook.m`), in three
 phases: standing at the Kokiri Forest spawn ("stand"), a fixed scripted walk ("walk"), and standing at the walk's end
 ("stand2"), written stand / walk / stand2. Run-to-run noise is about ±0.5–1 ms, so smaller differences are not
 results.
@@ -24,7 +24,7 @@ or several spec files back to back with `./harness.py run A.json B.json …`. A 
 runs: `label`, `desc` (shown in the window title), `cfg` (qt-config keys), `env`, `app`, `repeat`, `phase_frames`
 (default 300), `variants` (live switches in one boot), `server_calls`, `jsdbg` (`attach`/`arm`).
 
-- **Drives the game through Lichii's built-in debug server** (`EDEN_NX2_DEBUG_SERVER`, client `dbg.py`): input,
+- **Drives the game through Lichii's built-in debug server** (`EDEN_NX2_DEBUG_SERVER`, client `debug_server.py`): input,
   memory reads, screenshots, log tail, captures. No pad server, no lldb, no screen access.
 - **Decides state from memory, never from the picture:** the game's UI manager tells title / Load list / a save's
   dialog / loading / in game apart (slots 35+36 list, 38 dialog, 55 loading, HUD slot 0), the Load list cursor is
@@ -42,8 +42,8 @@ runs: `label`, `desc` (shown in the window title), `cfg` (qt-config keys), `env`
 - **Unlimited speed until Link is in the game** (`speed_limit` through the debug server, from ~1 s after launch):
   menus and the load run at 120 fps (the display's vsync cap) instead of 60. Back on before anything is measured.
 - **Debugger runs** (`"jsdbg"`): with `use_gdbstub` the guest is held at boot until a debugger continues it; the
-  harness attaches the lldb driver `jsdbg.py` only once the new log says the guest is held (a continue sent 0.07 s
-  too early is lost and the guest waits forever). `jsdbg.py` is in [`tools/lldb`](../../tools/lldb/README.md).
+  harness attaches the lldb driver `bp_logger.py` only once the new log says the guest is held (a continue sent 0.07 s
+  too early is lost and the guest waits forever). `bp_logger.py` is in [`tools/lldb`](../../tools/lldb/README.md).
 - **Other spec options:** `args` (Lichii launch flags, e.g. `-f`), `server_calls` (debug-server tools after settling,
   e.g. `capture_bundle`, `trace_record`, `jit_clear`; the harness settles again before measuring), `settle_s`.
 - **Window title** (main window only): `Lichii | <build> ‖ <session> · <run> · <attempt> · <step> ‖ <description>`,
@@ -291,13 +291,13 @@ seed their own random generators from, through `svcGetInfo`), the `spl` service'
 
 About 90% of the 128 MiB code cache is dead when it fills: before the mid-walk flush, at least 1,021,000 blocks had
 been compiled and 127,693 invalidated (39 MiB of game code), while recompiling the live set afterwards took ~78,000
-blocks. So the flush is right but badly timed. `patches/experiments/lichii-jit-flush-2026-11-17.patch`:
+blocks. So the flush is right but badly timed. The change (Lichii patches 0006 and 0007 of the pinned series):
 `EDEN_NX2_JIT_FLUSH_ON_STALL=<ms>` flushes every core's JIT once the guest presents nothing for that long (a load),
 at most once per 30 s (detected in `Core::RecordGuestPresent`, done by each core in `ArmDynarmic64::RunThread`), and
 the debug server gains `jit_clear`.
 
 **Not adopted**, with the other small JIT tweaks: the per-compile log below shows the bigger lever is sharing
-compiled code between cores. The switch is in the pinned build (Lichii patch 0006), off unless set.
+compiled code between cores. The switch is in the pinned build, off unless set.
 
 A/B runs with the stutter trace, on an older MoltenVK and on the current one (`tools/diag/stutter.py` reads
 the stutter trace per phase; walk max frame and frames over 50 ms):

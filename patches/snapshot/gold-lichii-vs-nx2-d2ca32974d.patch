@@ -1,20 +1,20 @@
 diff --git a/.gitignore b/.gitignore
-index 7fbef81c80..1b02bb1723 100644
+index 7fbef81c80..9440195781 100644
 --- a/.gitignore
 +++ b/.gitignore
-@@ -68,5 +68,5 @@ vulkansdk*.exe
+@@ -68,5 +68,7 @@ vulkansdk*.exe
  # Build-time generated external sources
  externals/generated
  
--# Python bytecode
--__pycache__/
 +# Claude Code local settings
 +.claude/settings.local.json
+ # Python bytecode
+ __pycache__/
 diff --git a/AGENTS.md b/AGENTS.md
-index 2809e6b5aa..1dfc8b943a 100644
+index 8946a23e18..41de2e9132 100644
 --- a/AGENTS.md
 +++ b/AGENTS.md
-@@ -103,6 +103,7 @@ Use these before guessing. All are off unless the variable is set; pass them as
+@@ -105,6 +105,7 @@ Use these before guessing. All are off unless the variable is set; pass them as
  | Video playback | `EDEN_NX2_VDEC_TRACE=1`, `EDEN_NX2_VDEC_DUMP=<dir>` | Decoder submit, decode and composite trace; decoded frames. |
  | Performance and frame pacing | `EDEN_NX2_GPU_PROFILE=1`, `EDEN_DKB_FRAME_TRACE=1` | GPU thread, back thread and Vulkan worker time per second by zone, GPU waits by the zone they happen in, waits for the back by site, and spin mutex contention; per-present interval, CPU and fence timing. Once a second the frame trace also times one frame on the host GPU: `DKB gpu_frame` (busy ms), the slowest submissions, and `DKB gpu_pass` for its 16 most expensive render passes, each with the draws, dispatches and shaders recorded since the pass before. On MoltenVK, use `gpu_pass`: Apple GPUs only take timestamps at the end of a pass, so `gpu_work` and `gpu_site` read 0 there. The profile also logs `Async read-back per second` every 10 s: guest reads of GPU-written memory, their waits, and macro DMA reads that waited for the split's back or drained it. |
  | HostTiming CPU or timer lateness (late guest timers, audio or vsync jitter) | `EDEN_NX2_HOSTTIMING_STATS=1`, or live with the debug server's `host_timing {"stats": true}` | One `HostTiming wait` line per second: waits, waits woken by newly scheduled events, OS sleep and precise (hardware) wait time (ms/s), the current margin before one-shot events, how late OS sleeps ended, how late events fired and how late the one-shot ones among them (guest timers) fired (p50/p99/max µs), and the thread's CPU %. |
@@ -40,7 +40,7 @@ index a388417d19..2f6c51a72e 100644
      add_compile_definitions(LICHII_ROOM)
  endif()
 diff --git a/cpmfile.json b/cpmfile.json
-index 8a9f46179f..209450f5ec 100644
+index ecc02e517e..c2a9e51fde 100644
 --- a/cpmfile.json
 +++ b/cpmfile.json
 @@ -172,9 +172,9 @@
@@ -254,7 +254,7 @@ index 0000000000..2a7b0ed7a2
 +}
 +} // namespace P60Trace
 diff --git a/src/common/settings.h b/src/common/settings.h
-index 24930e3771..6d390f4192 100644
+index 03586f0e89..f983125596 100644
 --- a/src/common/settings.h
 +++ b/src/common/settings.h
 @@ -264,7 +264,9 @@ struct Values {
@@ -282,10 +282,10 @@ index 8136707bea..e47b0172b0 100644
  ENUM(CpuClock, Normal, Boost, Overclock)
  ENUM(NativeAsyncDraws, Wait, Bounded, Skip);
 diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
-index 8e1aeb0cca..2b98b80921 100644
+index 5385781ae9..6ec8c16901 100644
 --- a/src/core/CMakeLists.txt
 +++ b/src/core/CMakeLists.txt
-@@ -1313,6 +1313,22 @@ if (HAS_NCE)
+@@ -1318,6 +1318,22 @@ if (HAS_NCE)
      target_link_libraries(core PRIVATE merry::oaknut)
  endif()
  
@@ -309,7 +309,7 @@ index 8e1aeb0cca..2b98b80921 100644
      target_sources(core PRIVATE
          arm/dynarmic/arm_dynarmic.h
 diff --git a/src/core/arm/dynarmic/arm_dynarmic_64.cpp b/src/core/arm/dynarmic/arm_dynarmic_64.cpp
-index 52530e9bab..7674f9d67e 100644
+index 655cde6d3f..ffbeed5121 100644
 --- a/src/core/arm/dynarmic/arm_dynarmic_64.cpp
 +++ b/src/core/arm/dynarmic/arm_dynarmic_64.cpp
 @@ -3,6 +3,7 @@
@@ -381,20 +381,22 @@ index 52530e9bab..7674f9d67e 100644
  }
  } // Anonymous namespace
  
-@@ -91,9 +129,11 @@ std::optional<u32> DynarmicCallbacks64::MemoryReadCode(u64 vaddr) {
+@@ -91,11 +129,11 @@ std::optional<u32> DynarmicCallbacks64::MemoryReadCode(u64 vaddr) {
      if (!m_memory.IsValidVirtualAddressRange(vaddr, sizeof(u32)))
          return std::nullopt;
      auto const aligned_vaddr = vaddr & ~Core::Memory::LICHII_PAGEMASK;
--    if (last_code_addr != aligned_vaddr) {
+-    const u32 generation = code_generation.load(std::memory_order_acquire);
+-    if (last_code_addr != aligned_vaddr || cached_code_generation != generation) {
 +    const u64 invalidations = g_code_invalidations.load(std::memory_order_acquire);
 +    if (last_code_addr != aligned_vaddr || code_invalidations != invalidations) {
          m_memory.ReadBlock(aligned_vaddr, &cached_code_page, sizeof(cached_code_page));
          last_code_addr = aligned_vaddr;
+-        cached_code_generation = generation;
 +        code_invalidations = invalidations;
      }
      const u32 instruction = cached_code_page.inst[(vaddr & Core::Memory::LICHII_PAGEMASK) / sizeof(u32)];
      if (WindowTrace::Enabled() && m_process->GetProgramId() == WindowTrace::ProgramId) {
-@@ -541,21 +581,57 @@ void ArmDynarmic64::MakeJit(Common::PageTable* page_table, std::size_t address_s
+@@ -543,21 +581,57 @@ void ArmDynarmic64::MakeJit(Common::PageTable* page_table, std::size_t address_s
          // address: the CPU's return predictor predicts guest returns instead of one shared
          // indirect jump through the return stack buffer (multicore only, no cycle counter).
          config.host_call_return = !config.enable_cycle_counting;
@@ -455,52 +457,54 @@ index 52530e9bab..7674f9d67e 100644
          return TranslateHaltReason(hr);
      }
      namespace Stats = Kernel::Nx2ThreadStats;
-@@ -607,10 +683,11 @@ void ArmDynarmic64::RewindBreakpointInstruction() {
+@@ -609,10 +683,11 @@ void ArmDynarmic64::RewindBreakpointInstruction() {
      this->SetContext(m_breakpoint_context);
  }
  
 -ArmDynarmic64::ArmDynarmic64(System& system, bool uses_wall_clock, Kernel::KProcess* process, DynarmicExclusiveMonitor& exclusive_monitor, std::size_t core_index)
 +ArmDynarmic64::ArmDynarmic64(System& system, bool uses_wall_clock, Kernel::KProcess* process, DynarmicExclusiveMonitor& exclusive_monitor, std::size_t core_index, std::shared_ptr<Dynarmic::A64::SharedCodeCache> shared_code_cache)
      : ArmInterface{uses_wall_clock}, m_system{system}, m_exclusive_monitor{exclusive_monitor}
-     , m_cb(std::make_optional<DynarmicCallbacks64>(*this, process))
+     , m_cb(std::in_place, *this, process)
      , m_core_index{core_index}
 +    , m_shared_code_cache{std::move(shared_code_cache)}
  {
      auto& page_table = process->GetPageTable().GetBasePageTable();
      auto& page_table_impl = page_table.GetImpl();
-@@ -664,7 +741,7 @@ void ArmDynarmic64::SignalInterrupt(Kernel::KThread* thread) {
+@@ -666,7 +741,7 @@ void ArmDynarmic64::SignalInterrupt(Kernel::KThread* thread) {
  }
  
  void ArmDynarmic64::ClearInstructionCache() {
--    m_cb->last_code_addr = u64(-1);
+-    m_cb->code_generation.fetch_add(1, std::memory_order_release);
 +    g_code_invalidations.fetch_add(1, std::memory_order_release);
      m_jit->ClearCache();
  }
  
-@@ -672,7 +749,7 @@ void ArmDynarmic64::InvalidateCacheRange(u64 addr, std::size_t size) {
+@@ -674,7 +749,7 @@ void ArmDynarmic64::InvalidateCacheRange(u64 addr, std::size_t size) {
      // Drop the cached code page too: blocks recompiled after the invalidation would
      // otherwise still decode the old instructions (e.g. a gdbstub breakpoint written
      // into or removed from that page).
--    m_cb->last_code_addr = u64(-1);
+-    m_cb->code_generation.fetch_add(1, std::memory_order_release);
 +    g_code_invalidations.fetch_add(1, std::memory_order_release);
      m_jit->InvalidateCacheRange(addr, size);
  }
  
 diff --git a/src/core/arm/dynarmic/arm_dynarmic_64.h b/src/core/arm/dynarmic/arm_dynarmic_64.h
-index f8b38987b4..f5b676e043 100644
+index 443bc659b5..f5b676e043 100644
 --- a/src/core/arm/dynarmic/arm_dynarmic_64.h
 +++ b/src/core/arm/dynarmic/arm_dynarmic_64.h
-@@ -64,6 +64,9 @@ public:
+@@ -64,8 +64,9 @@ public:
  
      Dynarmic::CodePage cached_code_page;
      u64 last_code_addr = u64(-1);
+-    u32 cached_code_generation = 0;
+-    std::atomic<u32> code_generation{0};
 +    /// g_code_invalidations when cached_code_page was read: with a shared code cache, a core
 +    /// may translate code another core invalidated.
 +    u64 code_invalidations = 0;
      ArmDynarmic64& m_parent;
      Core::Memory::Memory& m_memory;
      u64 m_tpidrro_el0{};
-@@ -79,8 +82,10 @@ public:
+@@ -81,8 +82,10 @@ public:
  
  class ArmDynarmic64 final : public ArmInterface {
  public:
@@ -512,7 +516,7 @@ index f8b38987b4..f5b676e043 100644
      ~ArmDynarmic64() override;
  
      Architecture GetArchitecture() const override {
-@@ -100,6 +105,7 @@ public:
+@@ -102,6 +105,7 @@ public:
  
      void SignalInterrupt(Kernel::KThread* thread) override;
      void ClearInstructionCache() override;
@@ -520,7 +524,7 @@ index f8b38987b4..f5b676e043 100644
      void InvalidateCacheRange(u64 addr, std::size_t size) override;
  
  protected:
-@@ -116,6 +122,7 @@ private:
+@@ -118,6 +122,7 @@ private:
      void MakeJit(Common::PageTable* page_table, std::size_t address_space_bits);
      std::optional<DynarmicCallbacks64> m_cb{};
      std::size_t m_core_index{};
@@ -1954,10 +1958,10 @@ index c21590ea43..61cbe12b9d 100644
  
  } // namespace Core
 diff --git a/src/core/core.cpp b/src/core/core.cpp
-index 5c88fcc05e..02e8f7ddbe 100644
+index 2059447a6f..037a8200a0 100644
 --- a/src/core/core.cpp
 +++ b/src/core/core.cpp
-@@ -94,6 +94,14 @@ std::atomic<u64> g_nx2_present_count{};
+@@ -95,6 +95,14 @@ std::atomic<u64> g_nx2_present_count{};
  static_assert(std::atomic<u64>::is_always_lock_free);
  std::array<std::atomic<u64>, 4096> g_nx2_present_times_ns{};
  
@@ -1972,7 +1976,7 @@ index 5c88fcc05e..02e8f7ddbe 100644
  void RecordGuestPresent() {
      const u64 present = g_nx2_present_count.fetch_add(1, std::memory_order_relaxed) + 1;
      const u64 present_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
-@@ -101,6 +109,18 @@ void RecordGuestPresent() {
+@@ -102,6 +110,18 @@ void RecordGuestPresent() {
                                 .count();
      g_nx2_present_times_ns[present % g_nx2_present_times_ns.size()].store(
          present_ns, std::memory_order_relaxed);
@@ -1992,10 +1996,10 @@ index 5c88fcc05e..02e8f7ddbe 100644
  
  FileSys::VirtualFile GetGameFileFromPath(const FileSys::VirtualFilesystem& vfs,
 diff --git a/src/core/core.h b/src/core/core.h
-index 0a87939899..b6f19cc09d 100644
+index e9804eaf60..e5080d7532 100644
 --- a/src/core/core.h
 +++ b/src/core/core.h
-@@ -124,6 +124,11 @@ extern std::atomic<u64> g_nx2_present_count;
+@@ -125,6 +125,11 @@ extern std::atomic<u64> g_nx2_present_count;
  /// tool and bug reports.
  extern std::array<std::atomic<u64>, 4096> g_nx2_present_times_ns;
  void RecordGuestPresent();
@@ -2090,10 +2094,10 @@ index 7c5420e5d0..322cbedaff 100644
              thread->RequestSuspend(kernel, SuspendType::Debug);
              return;
 diff --git a/src/core/hle/service/nx2_gsv.h b/src/core/hle/service/nx2_gsv.h
-index bf89bb7fc9..57976718ae 100644
+index 144fcc0f11..9aef4b294c 100644
 --- a/src/core/hle/service/nx2_gsv.h
 +++ b/src/core/hle/service/nx2_gsv.h
-@@ -2130,7 +2130,9 @@ private:
+@@ -2134,7 +2134,9 @@ private:
              // commands, then crashes, with a slow GPU). Wait for this frame too then. Not when a
              // suspended channel brought us here: this frame can't finish before the present
              // returns.
@@ -4367,6 +4371,173 @@ index 1935c5fae2..4daf9331a9 100644
  };
  
  }  // namespace Dynarmic::Backend::Arm64
+diff --git a/src/dynarmic/src/dynarmic/backend/arm64/block_table.h b/src/dynarmic/src/dynarmic/backend/arm64/block_table.h
+new file mode 100644
+index 0000000000..41a85814b5
+--- /dev/null
++++ b/src/dynarmic/src/dynarmic/backend/arm64/block_table.h
+@@ -0,0 +1,161 @@
++// SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++#pragma once
++
++#include <atomic>
++#include <cstddef>
++#include <memory>
++#include <vector>
++
++#include "common/common_types.h"
++
++namespace Dynarmic::Backend::Arm64 {
++
++using CodePtr = std::byte*;
++
++/// The code cache's map from a block's location descriptor to its entry point. Any thread may call Find at any
++/// time, without a lock: the dispatcher of every Jit of a shared cache does, and with one lock around the map those
++/// lookups waited behind every block being emitted (about 7 s per game load, summed over six cores). Everything
++/// else needs the caller to hold the cache's lock exclusively.
++///
++/// An open-addressing table of atomic slots. A key, once written, stays in its slot: dropping a block clears the
++/// slot's entry point, and the block compiled for the same location later takes the slot again. A full table is
++/// replaced by a larger copy; the old one is kept, because a Find may still be walking it. Such a Find can miss a
++/// block inserted since, or return one dropped since, exactly as a Find that ran a moment earlier would have.
++class BlockTable {
++public:
++    BlockTable() {
++        Publish(std::make_unique<Table>(initial_capacity));
++    }
++
++    CodePtr Find(u64 key) const {
++        const Table& table = *current.load(std::memory_order_acquire);
++        for (std::size_t index = Hash(key) & table.mask;; index = (index + 1) & table.mask) {
++            const Slot& slot = table.slots[index];
++            const u64 slot_key = slot.key.load(std::memory_order_acquire);
++            if (slot_key == key) {
++                return slot.entry_point.load(std::memory_order_acquire);
++            }
++            if (slot_key == empty_key) {
++                return nullptr;
++            }
++        }
++    }
++
++    /// False if the key has an entry point already.
++    bool Insert(u64 key, CodePtr entry_point) {
++        if ((keys + 1) * 5 > Capacity() * 3) {
++            Grow();
++        }
++        Table& table = *current.load(std::memory_order_relaxed);
++        for (std::size_t index = Hash(key) & table.mask;; index = (index + 1) & table.mask) {
++            Slot& slot = table.slots[index];
++            const u64 slot_key = slot.key.load(std::memory_order_relaxed);
++            if (slot_key == key) {
++                if (slot.entry_point.load(std::memory_order_relaxed) != nullptr) {
++                    return false;
++                }
++                slot.entry_point.store(entry_point, std::memory_order_release);
++                return true;
++            }
++            if (slot_key == empty_key) {
++                // The entry point first: a Find that sees the key then sees it too.
++                slot.entry_point.store(entry_point, std::memory_order_release);
++                slot.key.store(key, std::memory_order_release);
++                ++keys;
++                return true;
++            }
++        }
++    }
++
++    /// The entry point the key had, or nullptr.
++    CodePtr Erase(u64 key) {
++        Table& table = *current.load(std::memory_order_relaxed);
++        for (std::size_t index = Hash(key) & table.mask;; index = (index + 1) & table.mask) {
++            Slot& slot = table.slots[index];
++            const u64 slot_key = slot.key.load(std::memory_order_relaxed);
++            if (slot_key == key) {
++                return slot.entry_point.exchange(nullptr, std::memory_order_acq_rel);
++            }
++            if (slot_key == empty_key) {
++                return nullptr;
++            }
++        }
++    }
++
++    /// Forgets every block. No Find may run meanwhile: the cache is cleared only when no Jit runs its code.
++    void Clear() {
++        Table& table = *current.load(std::memory_order_relaxed);
++        for (std::size_t index = 0; index <= table.mask; ++index) {
++            table.slots[index].key.store(empty_key, std::memory_order_relaxed);
++            table.slots[index].entry_point.store(nullptr, std::memory_order_relaxed);
++        }
++        keys = 0;
++        // Tables replaced before this clear: nothing can still be walking them.
++        if (tables.size() > 1) {
++            tables.erase(tables.begin(), tables.end() - 1);
++        }
++    }
++
++private:
++    struct Slot {
++        std::atomic<u64> key{empty_key};
++        std::atomic<CodePtr> entry_point{nullptr};
++    };
++    struct Table {
++        explicit Table(std::size_t capacity)
++                : mask{capacity - 1}, slots{std::make_unique<Slot[]>(capacity)} {}
++        std::size_t mask;
++        std::unique_ptr<Slot[]> slots;
++    };
++
++    /// No location descriptor has this value (the Jits' own lookup tables use it the same way).
++    static constexpr u64 empty_key = ~u64{0};
++    static constexpr std::size_t initial_capacity = std::size_t{1} << 16;
++
++    static std::size_t Hash(u64 key) {
++        key ^= key >> 33;
++        key *= 0xff51afd7ed558ccdULL;
++        key ^= key >> 33;
++        return static_cast<std::size_t>(key);
++    }
++
++    std::size_t Capacity() const {
++        return current.load(std::memory_order_relaxed)->mask + 1;
++    }
++
++    void Publish(std::unique_ptr<Table> table) {
++        current.store(table.get(), std::memory_order_release);
++        tables.push_back(std::move(table));
++    }
++
++    /// Copies the blocks that still have an entry point into a table of twice the size.
++    void Grow() {
++        const Table& old = *current.load(std::memory_order_relaxed);
++        auto table = std::make_unique<Table>((old.mask + 1) * 2);
++        std::size_t kept = 0;
++        for (std::size_t index = 0; index <= old.mask; ++index) {
++            const u64 key = old.slots[index].key.load(std::memory_order_relaxed);
++            const CodePtr entry_point = old.slots[index].entry_point.load(std::memory_order_relaxed);
++            if (key == empty_key || entry_point == nullptr) {
++                continue;
++            }
++            std::size_t to = Hash(key) & table->mask;
++            while (table->slots[to].key.load(std::memory_order_relaxed) != empty_key) {
++                to = (to + 1) & table->mask;
++            }
++            table->slots[to].entry_point.store(entry_point, std::memory_order_relaxed);
++            table->slots[to].key.store(key, std::memory_order_relaxed);
++            ++kept;
++        }
++        keys = kept;
++        Publish(std::move(table));
++    }
++
++    std::atomic<Table*> current{nullptr};
++    std::vector<std::unique_ptr<Table>> tables;  ///< The last one is `current`
++    std::size_t keys = 0;  ///< Slots of `current` with a key
++};
++
++}  // namespace Dynarmic::Backend::Arm64
 diff --git a/src/dynarmic/src/dynarmic/backend/arm64/emit_arm64.cpp b/src/dynarmic/src/dynarmic/backend/arm64/emit_arm64.cpp
 index 9b22d7d2e1..4169af4b23 100644
 --- a/src/dynarmic/src/dynarmic/backend/arm64/emit_arm64.cpp
@@ -4444,6 +4615,93 @@ index 2a4465aa9e..98aa9a980f 100644
      code.STR(Xvalue, Xscratch0);
  }
  
+diff --git a/src/dynarmic/src/dynarmic/backend/arm64/jit_trace.h b/src/dynarmic/src/dynarmic/backend/arm64/jit_trace.h
+new file mode 100644
+index 0000000000..f109dc1d96
+--- /dev/null
++++ b/src/dynarmic/src/dynarmic/backend/arm64/jit_trace.h
+@@ -0,0 +1,81 @@
++// SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++#pragma once
++
++#include <chrono>
++#include <cstdio>
++#include <cstdlib>
++#include <mutex>
++#include <utility>
++#include <vector>
++
++#include "common/common_types.h"
++
++namespace Dynarmic::Backend::Arm64::JitTrace {
++
++/// DYNARMIC_JIT_TRACE=<file>: records what a program asks of the arm64 code cache, so that the cache can be
++/// benchmarked afterwards with tests/A64 jit_cache_replay and no program at all. Recorded: the block lookups that
++/// miss a Jit's own table (hits there cost nothing and are not), every block compiled with the guest instructions
++/// it was translated from, fastmem faults, invalidated ranges and cache clears; each with the time and the Jit.
++///
++/// File: records of 32 bytes, little endian: u8 type, u8 jit, u16 flags, u32 count, u64 time_ns, u64 a, u64 b;
++/// a Compile record is followed by `count` pairs of (u64 guest address, u64 instruction word).
++enum class Type : u8 {
++    Header = 0,      ///< a = code cache size, flags = 1 if shared between Jits
++    Lookup = 1,      ///< a = location descriptor; flags: 0 found, 1 compiled here, 2 translated here but found emitted
++    Compile = 2,     ///< a = location descriptor, count = instructions that follow
++    Fault = 3,       ///< a = location descriptor of the block, b = index of the access; flags: 1 the code was stale, 2 a block was dropped
++    Invalidate = 4,  ///< a = start address, b = length
++    Clear = 5,       ///< flags: 1 the cache was full
++};
++
++struct Record {
++    u8 type;
++    u8 jit;
++    u16 flags;
++    u32 count;
++    u64 time_ns;
++    u64 a;
++    u64 b;
++};
++static_assert(sizeof(Record) == 32);
++
++inline std::FILE* File() {
++    static std::FILE* const file = [] {
++        const char* const path = std::getenv("DYNARMIC_JIT_TRACE");
++        std::FILE* const opened = path && *path ? std::fopen(path, "wb") : nullptr;
++        if (opened) {
++            std::setvbuf(opened, nullptr, _IOFBF, 8 << 20);
++        }
++        return opened;
++    }();
++    return file;
++}
++
++inline bool Enabled() {
++    return File() != nullptr;
++}
++
++inline void Write(Type type, u32 jit, u16 flags, u64 a, u64 b, const std::vector<std::pair<u64, u64>>* code = nullptr) {
++    std::FILE* const file = File();
++    if (!file) {
++        return;
++    }
++    static const auto start = std::chrono::steady_clock::now();
++    static std::mutex mutex;
++    const Record record{
++        static_cast<u8>(type), static_cast<u8>(jit), flags, code ? static_cast<u32>(code->size()) : 0,
++        static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count()),
++        a, b};
++    std::scoped_lock lock{mutex};
++    std::fwrite(&record, sizeof(record), 1, file);
++    if (code && !code->empty()) {
++        std::fwrite(code->data(), sizeof(code->front()), code->size(), file);
++    }
++    if (type == Type::Clear || type == Type::Header) {
++        std::fflush(file);
++    }
++}
++
++}  // namespace Dynarmic::Backend::Arm64::JitTrace
 diff --git a/src/dynarmic/src/dynarmic/common/atomic.h b/src/dynarmic/src/dynarmic/common/atomic.h
 index 8af6626be9..9ef843fec3 100644
 --- a/src/dynarmic/src/dynarmic/common/atomic.h
@@ -4550,10 +4808,10 @@ index aa44483015..edd4735e33 100644
      Counters* counters = nullptr;
  
 diff --git a/src/lichii/CMakeLists.txt b/src/lichii/CMakeLists.txt
-index b6e5b2d576..30d297654b 100644
+index ba72fbccea..1b443226fb 100644
 --- a/src/lichii/CMakeLists.txt
 +++ b/src/lichii/CMakeLists.txt
-@@ -507,3 +507,15 @@ if (TARGET nxformat::static_nozstd)
+@@ -512,3 +512,15 @@ if (TARGET nxformat::static_nozstd)
      target_compile_definitions(lichii PRIVATE LICHII_NX_TOOLS)
  endif()
  create_target_directory_groups(lichii)
@@ -4610,10 +4868,10 @@ index ddbaa5f8a2..e4cec0b876 100644
  if (NOT MSVC)
      target_compile_options(lichii-cmd PRIVATE
 diff --git a/src/qt_common/config/shared_translation.cpp b/src/qt_common/config/shared_translation.cpp
-index ea46f4a3bb..1ee8603067 100644
+index cbfc5d50e4..28db397183 100644
 --- a/src/qt_common/config/shared_translation.cpp
 +++ b/src/qt_common/config/shared_translation.cpp
-@@ -660,7 +660,11 @@ std::unique_ptr<ComboboxTranslationMap> ComboboxEnumeration(QObject* parent) {
+@@ -669,7 +669,11 @@ std::unique_ptr<ComboboxTranslationMap> ComboboxEnumeration(QObject* parent) {
      translations->insert({Settings::EnumMetadata<Settings::CpuBackend>::Index(),
                            {
                                PAIR(CpuBackend, Dynarmic, tr("Dynarmic")),
@@ -4719,10 +4977,10 @@ index 3b70835fd3..a77eb7510d 100644
  
  Id EmitSharedAtomicExchange32x2(EmitContext& ctx, Id offset, Id value) {
 diff --git a/src/shader_recompiler/backend/spirv/emit_spirv_instructions.h b/src/shader_recompiler/backend/spirv/emit_spirv_instructions.h
-index dbb8413e4d..73d099b5c2 100644
+index c1f033b80d..295044078e 100644
 --- a/src/shader_recompiler/backend/spirv/emit_spirv_instructions.h
 +++ b/src/shader_recompiler/backend/spirv/emit_spirv_instructions.h
-@@ -660,5 +660,6 @@ bool UsesCooperativeHmma(const Profile& profile, const IR::Program& program);
+@@ -661,5 +661,6 @@ bool UsesCooperativeHmma(const Profile& profile, const IR::Program& program);
  /// Appends the shared memory of the 16x16x16 HMMA path to a program that runs it, and returns the
  /// word where it starts.
  std::optional<u32> ReserveCooperativeHmmaScratch(const Profile& profile, IR::Program& program);
@@ -4730,10 +4988,10 @@ index dbb8413e4d..73d099b5c2 100644
  
  } // namespace Shader::Backend::SPIRV
 diff --git a/src/shader_recompiler/backend/spirv/emit_spirv_mesh.cpp b/src/shader_recompiler/backend/spirv/emit_spirv_mesh.cpp
-index e981811a47..2acc63c934 100644
+index 17915b629b..78a620cbc3 100644
 --- a/src/shader_recompiler/backend/spirv/emit_spirv_mesh.cpp
 +++ b/src/shader_recompiler/backend/spirv/emit_spirv_mesh.cpp
-@@ -399,9 +399,9 @@ void EmitMeshPrologue(EmitContext& ctx) {
+@@ -412,9 +412,9 @@ void EmitMeshPrologue(EmitContext& ctx) {
          // Every invocation stores the zero.
          ctx.OpStore(ctx.mesh_primitive_count, ctx.u32_zero_value);
      }
@@ -4745,7 +5003,7 @@ index e981811a47..2acc63c934 100644
          const u32 words{ctx.mesh_info.payload_words};
          if (ctx.stage == Stage::Mesh && Sirit::ValidId(ctx.mesh_group_index)) {
              // Mesh emulation with a task: find this workgroup's task and its index within the
-@@ -454,32 +454,33 @@ void EmitMeshPrologue(EmitContext& ctx) {
+@@ -467,32 +467,33 @@ void EmitMeshPrologue(EmitContext& ctx) {
                              ctx.u32_zero_value);
              }
          }
@@ -4948,7 +5206,7 @@ index 166016b4de..fe669d9a9e 100644
          for (u32 row = 0; row < 2; ++row)
              packed[row] = ctx.OpPackHalf2x16(u32ty, ctx.OpCompositeConstruct(ctx.F32[2],
 diff --git a/src/shader_recompiler/backend/spirv/spirv_emit_context.cpp b/src/shader_recompiler/backend/spirv/spirv_emit_context.cpp
-index 61427c7786..eed0475f17 100644
+index 90dc714a2e..8aa0cf435a 100644
 --- a/src/shader_recompiler/backend/spirv/spirv_emit_context.cpp
 +++ b/src/shader_recompiler/backend/spirv/spirv_emit_context.cpp
 @@ -650,8 +650,11 @@ void EmitContext::DefineLocalMemory(const IR::Program& program) {
@@ -5171,54 +5429,11 @@ index 952f7e4974..10ca565b21 100644
  namespace {
  // A triangle mesh with a per-primitive generic (Generic1X), Layer and PrimitiveId.
  MeshInfo PerPrimitiveMesh() {
-diff --git a/src/tests/video_core/mesh_vertex_input.cpp b/src/tests/video_core/mesh_vertex_input.cpp
-index 75061b1931..c8dea7e1f2 100644
---- a/src/tests/video_core/mesh_vertex_input.cpp
-+++ b/src/tests/video_core/mesh_vertex_input.cpp
-@@ -86,3 +86,37 @@ TEST_CASE("Alternating leftover vertex input always lends the first key",
-         REQUIRE(drawn == first);
-     }
- }
-+
-+TEST_CASE("Failed mesh pipelines never seed a vertex-input lender",
-+          "[video_core][mesh_vertex_input]") {
-+    struct PipelineProbe {
-+        bool mesh;
-+        bool failed;
-+        bool IsMeshPipeline() const { return mesh; }
-+        bool Failed() const { return failed; }
-+    };
-+    using Vulkan::CanSeedMeshVertexInput;
-+    const PipelineProbe failed_mesh{true, true};
-+    const PipelineProbe working_mesh{true, false};
-+    const PipelineProbe working_vertex{false, false};
-+    REQUIRE_FALSE(CanSeedMeshVertexInput(static_cast<const PipelineProbe*>(nullptr)));
-+    REQUIRE_FALSE(CanSeedMeshVertexInput(&failed_mesh));
-+    REQUIRE(CanSeedMeshVertexInput(&working_mesh));
-+    REQUIRE_FALSE(CanSeedMeshVertexInput(&working_vertex));
-+
-+    GraphicsPipelineCacheKey failed_key = MeshKey(true);
-+    failed_key.state.attribute_types = 0x5;
-+    GraphicsPipelineCacheKey working_key = MeshKey(true);
-+    working_key.state.attribute_types = 0xa0;
-+    MeshVertexInputs<GraphicsPipelineCacheKey> inputs;
-+    if (CanSeedMeshVertexInput(&failed_mesh)) {
-+        inputs.Add(failed_key);
-+    }
-+    if (CanSeedMeshVertexInput(&working_mesh)) {
-+        inputs.Add(working_key);
-+    }
-+    GraphicsPipelineCacheKey draw = MeshKey(true);
-+    draw.state.attribute_types = 0x3;
-+    REQUIRE(inputs.Lend(draw));
-+    REQUIRE(draw == working_key);
-+}
-\ No newline at end of file
 diff --git a/src/video_core/buffer_cache/buffer_cache.h b/src/video_core/buffer_cache/buffer_cache.h
-index 63b10df2ff..d326713375 100644
+index 54233d3be5..b7118c4401 100644
 --- a/src/video_core/buffer_cache/buffer_cache.h
 +++ b/src/video_core/buffer_cache/buffer_cache.h
-@@ -1463,6 +1463,7 @@ bool BufferCache<P>::DMACopy(GPUVAddr src_address, GPUVAddr dest_address, u64 am
+@@ -1465,6 +1465,7 @@ bool BufferCache<P>::DMACopy(
      ClearDownload(*cpu_dest_address, amount);
      MarkVertexBuffersStale(*cpu_dest_address, amount);
      NoteUniformWrite(*cpu_dest_address, amount);
@@ -5226,7 +5441,7 @@ index 63b10df2ff..d326713375 100644
  
      BufferId buffer_a;
      BufferId buffer_b;
-@@ -1539,6 +1540,7 @@ bool BufferCache<P>::DMAClear(GPUVAddr dst_address, u64 amount, u32 value) {
+@@ -1544,6 +1545,7 @@ bool BufferCache<P>::DMAClear(GPUVAddr dst_address, u64 amount, u32 value) {
      ClearDownload(*cpu_dst_address, size);
      gpu_modified_ranges.Subtract(*cpu_dst_address, size);
      NoteUniformWrite(*cpu_dst_address, size);
@@ -5234,7 +5449,7 @@ index 63b10df2ff..d326713375 100644
  
      const BufferId buffer = FindBuffer(*cpu_dst_address, static_cast<u32>(size), false);
      Buffer& dest_buffer = slot_buffers[buffer];
-@@ -2336,6 +2338,7 @@ void BufferCache<P>::BindHostIndexBuffer() {
+@@ -2374,6 +2376,7 @@ void BufferCache<P>::BindHostIndexBuffer() {
          } else {
              buffer.ImmediateUpload(0, draw_state.inline_index_draw_indexes);
          }
@@ -5242,7 +5457,7 @@ index 63b10df2ff..d326713375 100644
      }
      if constexpr (HAS_FULL_INDEX_AND_PRIMITIVE_SUPPORT) {
          const u32 new_offset = offset + draw_state.index_buffer.first * u32(draw_state.index_buffer.FormatSizeInBytes());
-@@ -2624,13 +2627,41 @@ void BufferCache<P>::BindHostGraphicsUniformBuffer(size_t stage, u32 index, u32
+@@ -2664,13 +2667,41 @@ void BufferCache<P>::BindHostGraphicsUniformBuffer(size_t stage, u32 index, u32
              mapped_size += Core::DEVICE_PAGESIZE - ((device_addr + mapped_size) & Core::DEVICE_PAGEMASK);
          }
          const u64 upload_size = (std::min<u64>)(mapped_size, size);
@@ -5290,7 +5505,7 @@ index 63b10df2ff..d326713375 100644
          }
      }
      const bool use_fast_buffer = needs_alignment_stream
-@@ -3313,6 +3344,7 @@ void BufferCache<P>::MarkWrittenBuffer(BufferId buffer_id, DAddr device_addr, u3
+@@ -3352,6 +3383,7 @@ void BufferCache<P>::MarkWrittenBuffer(BufferId buffer_id, DAddr device_addr, u3
      NoteReadBackWrite(device_addr, size);
      memory_tracker.MarkRegionAsGpuModified(device_addr, size);
      NoteUniformWrite(device_addr, size);
@@ -5298,7 +5513,7 @@ index 63b10df2ff..d326713375 100644
      MarkVertexBuffersStale(device_addr, size);
      gpu_modified_ranges.Add(device_addr, size);
      const bool ampere = Tegra::g_nx2_ampere.load(std::memory_order_relaxed);
-@@ -3974,6 +4006,7 @@ void BufferCache<P>::ImmediateUploadMemory([[maybe_unused]] Buffer& buffer,
+@@ -4027,6 +4059,7 @@ void BufferCache<P>::ImmediateUploadMemory([[maybe_unused]] Buffer& buffer,
          for (const BufferCopy& copy : copies) {
              std::span<const u8> upload_span;
              const DAddr device_addr = buffer.CpuAddr() + copy.dst_offset;
@@ -5306,7 +5521,7 @@ index 63b10df2ff..d326713375 100644
              if (IsRangeGranular(device_addr, copy.size)) {
                  auto* const ptr = device_memory.GetPointer<u8>(device_addr);
                  if (ptr != nullptr) {
-@@ -4002,6 +4035,7 @@ void BufferCache<P>::MappedUploadMemory([[maybe_unused]] Buffer& buffer,
+@@ -4055,6 +4088,7 @@ void BufferCache<P>::MappedUploadMemory([[maybe_unused]] Buffer& buffer,
              u8* const src_pointer = staging_pointer.data() + copy.src_offset;
              const DAddr device_addr = buffer.CpuAddr() + copy.dst_offset;
              device_memory.ReadBlockUnsafe(device_addr, src_pointer, copy.size);
@@ -5314,7 +5529,7 @@ index 63b10df2ff..d326713375 100644
              // Large uploads are mostly geometry the host GPU now has its own copy of: TickFrame
              // marks their guest memory cold (see TextureCache::RefreshContents).
              if (copy.size >= 256_KiB) {
-@@ -4059,6 +4093,8 @@ void BufferCache<P>::InlineMemoryImplementation(DAddr dest_address, size_t copy_
+@@ -4112,6 +4146,8 @@ void BufferCache<P>::InlineMemoryImplementation(DAddr dest_address, size_t copy_
      } else {
          buffer.ImmediateUpload(buffer.Offset(dest_address), inlined_buffer.first(copy_size));
      }
@@ -5323,7 +5538,7 @@ index 63b10df2ff..d326713375 100644
  }
  
  template <class P>
-@@ -4218,6 +4254,7 @@ void BufferCache<P>::DeleteBuffer(BufferId buffer_id, bool do_not_mark) {
+@@ -4271,6 +4307,7 @@ void BufferCache<P>::DeleteBuffer(BufferId buffer_id, bool do_not_mark) {
      read_trapped_ranges.Subtract(slot_buffers[buffer_id].CpuAddr(),
                                   slot_buffers[buffer_id].SizeBytes());
      cpu_read_ranges.Subtract(slot_buffers[buffer_id].CpuAddr(), slot_buffers[buffer_id].SizeBytes());
@@ -5332,7 +5547,7 @@ index 63b10df2ff..d326713375 100644
          if (binding.buffer_id == buffer_id) {
              binding.buffer_id = BufferId{};
 diff --git a/src/video_core/buffer_cache/buffer_cache_base.h b/src/video_core/buffer_cache/buffer_cache_base.h
-index 3d9865bf58..cd00010527 100644
+index 45e8ce1d10..5e9d997fb2 100644
 --- a/src/video_core/buffer_cache/buffer_cache_base.h
 +++ b/src/video_core/buffer_cache/buffer_cache_base.h
 @@ -8,6 +8,8 @@
@@ -5344,7 +5559,7 @@ index 3d9865bf58..cd00010527 100644
  #include <array>
  #include <bit>
  #include <chrono>
-@@ -564,6 +566,42 @@ public:
+@@ -575,6 +577,42 @@ public:
      bool any_buffer_uploaded = false;
      /// Indirectly read banks of native programs already uploaded this frame.
      std::unordered_set<DAddr> native_indirect_uniforms_this_frame;
@@ -5388,7 +5603,7 @@ index 3d9865bf58..cd00010527 100644
  private:
      template <typename Mask, typename Func>
 diff --git a/src/video_core/gpu_split.cpp b/src/video_core/gpu_split.cpp
-index 88871c93ea..9deae5ab79 100644
+index 01a219641a..e90c2b450f 100644
 --- a/src/video_core/gpu_split.cpp
 +++ b/src/video_core/gpu_split.cpp
 @@ -23,6 +23,7 @@
@@ -5399,7 +5614,7 @@ index 88871c93ea..9deae5ab79 100644
  #include "common/dkb_cpu_trace.h"
  #include "common/logging.h"
  #include "common/settings.h"
-@@ -66,11 +67,17 @@ BackIdleTrace::FrontState WaitState(DrainSite site) {
+@@ -67,11 +68,17 @@ BackIdleTrace::FrontState WaitState(DrainSite site) {
  class CountedWait {
  public:
      explicit CountedWait(DrainSite site_) : site{static_cast<size_t>(site_)} {
@@ -5417,7 +5632,7 @@ index 88871c93ea..9deae5ab79 100644
          if (!start) {
              return;
          }
-@@ -83,6 +90,7 @@ public:
+@@ -84,6 +91,7 @@ public:
  
  private:
      size_t site;
@@ -5557,7 +5772,7 @@ index 361a87192b..46fd2e81da 100644
  /// boot starts before the video core applies nx2_switches.txt.
  void BootMarker(std::string_view event, std::string_view details = {});
 diff --git a/src/video_core/ocarina_upscale.h b/src/video_core/ocarina_upscale.h
-index 2096811d0d..ffaa76fd1e 100644
+index ce739ef0ec..8da3f07177 100644
 --- a/src/video_core/ocarina_upscale.h
 +++ b/src/video_core/ocarina_upscale.h
 @@ -3,6 +3,7 @@
@@ -5802,24 +6017,6 @@ index cbb41caded..cd1de34b3a 100644
  // The mesh fallback adds storage-buffer bindings for its output (mesh-only), or
  // output, task payload, offsets and indirect arguments (task + mesh). Check
  // against the final descriptor set limit without overflowing guest + auxiliary.
-diff --git a/src/video_core/renderer_vulkan/mesh_vertex_input.h b/src/video_core/renderer_vulkan/mesh_vertex_input.h
-index 7ee47ec04f..b202dd7c66 100644
---- a/src/video_core/renderer_vulkan/mesh_vertex_input.h
-+++ b/src/video_core/renderer_vulkan/mesh_vertex_input.h
-@@ -11,6 +11,13 @@
- 
- namespace Vulkan {
- 
-+/// Only successful native mesh pipelines can lend vertex input to equivalent draws.
-+/// A failed boot pipeline may otherwise hide an equivalent working cache entry.
-+template <typename Pipeline>
-+[[nodiscard]] constexpr bool CanSeedMeshVertexInput(const Pipeline* pipeline) {
-+    return pipeline && pipeline->IsMeshPipeline() && !pipeline->Failed();
-+}
-+
- /// A native mesh draw's pipeline key holds the vertex input state the last vertex draw left in the
- /// registers, which a mesh pipeline has no use for (it has no vertex input state). That split one
- /// mesh pipeline into several, each a driver compile the draw waits for (#1986: 99 mesh pipelines
 diff --git a/src/video_core/renderer_vulkan/nx2_list_slots.cpp b/src/video_core/renderer_vulkan/nx2_list_slots.cpp
 index ccf7bd2027..dc0afeaf38 100644
 --- a/src/video_core/renderer_vulkan/nx2_list_slots.cpp
@@ -5847,7 +6044,7 @@ index ccf7bd2027..dc0afeaf38 100644
      scheduler.Record([src, dst, list = std::vector<VkBufferCopy>(regions.begin(), regions.end())](
                           vk::CommandBuffer cmdbuf) {
 diff --git a/src/video_core/renderer_vulkan/vk_buffer_cache.cpp b/src/video_core/renderer_vulkan/vk_buffer_cache.cpp
-index c8749c953f..bbe7d5a692 100644
+index d20e713532..082116a42a 100644
 --- a/src/video_core/renderer_vulkan/vk_buffer_cache.cpp
 +++ b/src/video_core/renderer_vulkan/vk_buffer_cache.cpp
 @@ -10,6 +10,7 @@
@@ -5881,7 +6078,7 @@ index c8749c953f..bbe7d5a692 100644
  }
  
  VkBufferView Buffer::View(u32 offset, u32 size, VideoCore::Surface::PixelFormat format) {
-@@ -608,10 +621,21 @@ bool BufferCacheRuntime::CanReorderUpload(const Buffer& buffer,
+@@ -605,10 +618,21 @@ bool BufferCacheRuntime::CanReorderUpload(const Buffer& buffer,
  
  void BufferCacheRuntime::CopyBuffer(VkBuffer dst_buffer, VkBuffer src_buffer,
                                      std::span<const VideoCommon::BufferCopy> copies, bool barrier,
@@ -5905,7 +6102,7 @@ index c8749c953f..bbe7d5a692 100644
          .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
          .pNext = nullptr,
 diff --git a/src/video_core/renderer_vulkan/vk_buffer_cache.h b/src/video_core/renderer_vulkan/vk_buffer_cache.h
-index 283e8a5eaa..83cd525a70 100644
+index 6375901b92..4db49fbdab 100644
 --- a/src/video_core/renderer_vulkan/vk_buffer_cache.h
 +++ b/src/video_core/renderer_vulkan/vk_buffer_cache.h
 @@ -5,6 +5,9 @@
@@ -5918,7 +6115,7 @@ index 283e8a5eaa..83cd525a70 100644
  #include <limits>
  
  #include <boost/container/small_vector.hpp>
-@@ -60,9 +63,8 @@ public:
+@@ -61,9 +64,8 @@ public:
          return buffer.Location();
      }
  
@@ -5930,7 +6127,7 @@ index 283e8a5eaa..83cd525a70 100644
  
      void MarkUsage(u64 offset, u64 size) noexcept;
  
-@@ -185,7 +187,8 @@ public:
+@@ -190,7 +192,8 @@ public:
  
      void CopyBuffer(VkBuffer dst_buffer, VkBuffer src_buffer,
                      std::span<const VideoCommon::BufferCopy> copies, bool barrier,
@@ -5940,7 +6137,7 @@ index 283e8a5eaa..83cd525a70 100644
  
      void PostCopyBarrier();
  
-@@ -197,7 +200,11 @@ public:
+@@ -202,7 +205,11 @@ public:
      void BindQuadIndexBuffer(PrimitiveTopology topology, u32 first, u32 count);
  
      bool WidensUint8IndicesOnHost() const {
@@ -6000,7 +6197,7 @@ index 5cb9eee42c..099b5f3fb9 100644
      const auto slot = std::ranges::find_if(state.slots, [&](const auto& entry) {
          return !entry || state.scheduler.IsFree(entry->tick);
 diff --git a/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp b/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp
-index 85d001e16f..19dcd9b960 100644
+index 2665f1ec76..30d6ddca9f 100644
 --- a/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp
 +++ b/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp
 @@ -439,6 +439,17 @@ std::vector<u32> EmitStageSpirv(const Device& device, const Shader::Profile& pro
@@ -6021,16 +6218,7 @@ index 85d001e16f..19dcd9b960 100644
  
      // Text log + .spv dump. Text log is gated by gpu_log_level != Off; .spv dump
      // is independent and gated only by gpu_log_shader_dumps.
-@@ -1035,7 +1046,7 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline() {
-         if (!mesh_vertex_inputs_seeded) {
-             mesh_vertex_inputs_seeded = true;
-             for (const auto& [key, pipeline] : graphics_cache) {
--                if (pipeline && pipeline->IsMeshPipeline()) {
-+                if (CanSeedMeshVertexInput(pipeline.get())) {
-                     mesh_vertex_inputs.Add(key);
-                 }
-             }
-@@ -2771,6 +2782,61 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
+@@ -2834,6 +2845,61 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
              layer_source_program = &programs[index];
          }
      }
@@ -6092,7 +6280,7 @@ index 85d001e16f..19dcd9b960 100644
      {
          // Fit the set before mesh fallback chooses its auxiliary buffer bindings: cutting arrays
          // can merge descriptors, so both their element counts and their binding counts can change.
-@@ -2817,6 +2883,20 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
+@@ -2880,6 +2946,20 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
          if (!eligible) {
              return nullptr;
          }
@@ -6113,7 +6301,7 @@ index 85d001e16f..19dcd9b960 100644
          // Per-primitive outputs reach the pixel program flat through the vertex shader. A vertex
          // shader writes Layer and ViewportIndex only with VK_EXT_shader_viewport_index_layer, and
          // PrimitiveId goes through a generic location nothing else uses.
-@@ -3553,13 +3633,37 @@ ComputePipelineCacheEntry PipelineCache::CreateComputePipeline(
+@@ -3622,13 +3702,37 @@ ComputePipelineCacheEntry PipelineCache::CreateComputePipeline(
          driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY ||
          driver_id == VK_DRIVER_ID_ARM_PROPRIETARY || driver_id == VK_DRIVER_ID_MOLTENVK;
      const u32 max_shared_memory = device.GetMaxComputeSharedMemorySize();
@@ -6154,10 +6342,10 @@ index 85d001e16f..19dcd9b960 100644
      std::unique_ptr<ComputePipeline> pipeline;
      const u64 ir_bytes = emit_pools ? IrBytes(std::span(&program, 1)) : 0;
 diff --git a/src/video_core/renderer_vulkan/vk_query_cache.cpp b/src/video_core/renderer_vulkan/vk_query_cache.cpp
-index 551626dedd..d0d8bd5a46 100644
+index 1155355b6a..d6b046311b 100644
 --- a/src/video_core/renderer_vulkan/vk_query_cache.cpp
 +++ b/src/video_core/renderer_vulkan/vk_query_cache.cpp
-@@ -1817,6 +1817,7 @@ void QueryCacheRuntime::SyncValues(std::span<SyncValuesType> values, VkBuffer ba
+@@ -1825,6 +1825,7 @@ void QueryCacheRuntime::SyncValues(std::span<SyncValuesType> values, VkBuffer ba
      // must not keep the bytes they downloaded as the newest.
      for (const auto& value : values) {
          impl->buffer_cache.OutdateReadDownloads(value.address, value.size);
@@ -6166,7 +6354,7 @@ index 551626dedd..d0d8bd5a46 100644
  
      VkBuffer src_buffer;
 diff --git a/src/video_core/renderer_vulkan/vk_rasterizer.cpp b/src/video_core/renderer_vulkan/vk_rasterizer.cpp
-index 975fa6fe56..7b899e7d11 100644
+index 0ec2c643aa..02c36c99c9 100644
 --- a/src/video_core/renderer_vulkan/vk_rasterizer.cpp
 +++ b/src/video_core/renderer_vulkan/vk_rasterizer.cpp
 @@ -1392,6 +1392,7 @@ void RasterizerVulkan::PrepareDraw(bool is_indexed, Func&& draw_func, bool is_in
@@ -6177,7 +6365,7 @@ index 975fa6fe56..7b899e7d11 100644
          oot_camera_sample_frame == render_trace_frame && !frame_dump.Capturing()) {
          const auto scene_id = texture_cache.GetRenderTargets().color_buffer_ids[0];
          if (scene_id) {
-@@ -2737,7 +2738,11 @@ bool RasterizerVulkan::Nx2ListSlotsSupported() const {
+@@ -2741,7 +2742,11 @@ bool RasterizerVulkan::Nx2ListSlotsSupported() const {
      // A direct dispatch skips a grid over the device's limits; an indirect one must not get one.
      // The slot's height and depth are 16 bits, and a width over 31 bits is no culling result.
      const std::array<u32, 3> max_dim{device.GetMaxComputeWorkGroupCount()};
@@ -6190,7 +6378,7 @@ index 975fa6fe56..7b899e7d11 100644
      if (static std::atomic<bool> logged{}; !fits && !logged.exchange(true)) {
          LOG_WARNING(Render_Vulkan,
                      "Nx2 list indirect off: the device dispatches at most {}x{}x{} groups",
-@@ -3490,6 +3495,7 @@ void RasterizerVulkan::UpdateOcarinaJitter() {
+@@ -3508,6 +3513,7 @@ void RasterizerVulkan::UpdateOcarinaJitter() {
      // #678 found, some with depth writes on: with the test off nothing writes depth) stay put.
      const auto& regs = maxwell3d->regs;
      if (oot_backend == VideoCommon::OcarinaUpscaleBackend::Fsr && oot_motion.extent.width != 0 &&
@@ -6198,7 +6386,7 @@ index 975fa6fe56..7b899e7d11 100644
          oot_dlss_frame && *oot_dlss_frame + 1 >= render_trace_frame && regs.depth_test_enable) {
          const auto& targets = texture_cache.GetRenderTargets();
          if (targets.depth_buffer_id) {
-@@ -3740,7 +3746,9 @@ bool RasterizerVulkan::TryOcarinaUpscale(const ComputePipeline& pipeline, u64 na
+@@ -3769,7 +3775,9 @@ bool RasterizerVulkan::TryOcarinaUpscale(const ComputePipeline& pipeline, u64 na
      }
      // Without Link's pose the mesh stays empty and the motion comes from the camera alone.
      OcarinaActorMesh mesh{};
@@ -6285,7 +6473,7 @@ index 69554ebd99..d0f09ec363 100644
          const auto trace_waited = trace ? std::chrono::steady_clock::now()
                                          : std::chrono::steady_clock::time_point{};
 diff --git a/src/video_core/renderer_vulkan/vk_texture_cache.cpp b/src/video_core/renderer_vulkan/vk_texture_cache.cpp
-index 115e1b0f19..70e75dd5ed 100644
+index c8a2e3c94c..2d2ea258f4 100644
 --- a/src/video_core/renderer_vulkan/vk_texture_cache.cpp
 +++ b/src/video_core/renderer_vulkan/vk_texture_cache.cpp
 @@ -267,7 +267,19 @@ constexpr VkBorderColor ConvertBorderColor(const std::array<float, 4>& color) {
@@ -6397,7 +6585,7 @@ index 115e1b0f19..70e75dd5ed 100644
      if (original_image.IsUnbacked()) {
          flags |= VideoCommon::ImageFlagBits::Unbacked;
          const ImageInfo host_info = TrimmedHostInfo(runtime_.device, info, host_level_offset);
-@@ -3839,9 +3897,14 @@ bool Image::InitSparseTiles() {
+@@ -3872,9 +3930,14 @@ bool Image::InitSparseTiles() {
      s.requirements = device.GetLogical().GetImageMemoryRequirements(handle);
      const VkExtent3D granularity = it->formatProperties.imageGranularity;
      const u32 bytes = VideoCore::Surface::BytesPerBlock(info.format);
@@ -6414,7 +6602,7 @@ index 115e1b0f19..70e75dd5ed 100644
          return false;
      }
      s.allocator = &runtime->memory_allocator;
-@@ -3852,13 +3915,20 @@ bool Image::InitSparseTiles() {
+@@ -3885,13 +3948,20 @@ bool Image::InitSparseTiles() {
      s.tile_width = granularity.width;
      s.tile_height = granularity.height;
      s.tail_level = (std::min)(it->imageMipTailFirstLod, s.levels);
@@ -6442,7 +6630,7 @@ index 115e1b0f19..70e75dd5ed 100644
      }
      if (SparseTilesModeOf(device) == SparseTilesMode::Aliased && !BindZeroBlock()) {
          LOG_WARNING(Render_Vulkan, "Sparse tiled image {:#x}: no zeroed block to share", gpu_addr);
-@@ -3867,8 +3937,10 @@ bool Image::InitSparseTiles() {
+@@ -3900,8 +3970,10 @@ bool Image::InitSparseTiles() {
          s.bound_bytes = 0;
          return false;
      }
@@ -6455,7 +6643,7 @@ index 115e1b0f19..70e75dd5ed 100644
               s.zero_block != VK_NULL_HANDLE ? ", empty blocks share a zeroed one" : "");
      return true;
  }
-@@ -4050,6 +4122,131 @@ bool Image::BackTilesWhole() {
+@@ -4083,6 +4155,131 @@ bool Image::BackTilesWhole() {
      return true;
  }
  
@@ -6587,7 +6775,7 @@ index 115e1b0f19..70e75dd5ed 100644
  bool Image::BindTiles(std::span<const VideoCommon::LevelRect> rects) {
      SparseLayerMemory& s = sparse_layers;
      if (s.allocator == nullptr) {
-@@ -4065,7 +4262,7 @@ bool Image::BindTiles(std::span<const VideoCommon::LevelRect> rects) {
+@@ -4098,7 +4295,7 @@ bool Image::BindTiles(std::span<const VideoCommon::LevelRect> rects) {
      std::vector<VkSparseImageMemoryBind> image_binds;
      std::vector<VkSparseMemoryBind> opaque_binds;
      std::vector<VmaAllocation*> fresh; // Blocks given memory by this call
@@ -6596,7 +6784,7 @@ index 115e1b0f19..70e75dd5ed 100644
      // A failed bind leaves the blocks as they were, so the next call tries them again.
      const auto roll_back = [&] {
          for (VmaAllocation* const allocation : fresh) {
-@@ -4073,17 +4270,49 @@ bool Image::BindTiles(std::span<const VideoCommon::LevelRect> rects) {
+@@ -4106,17 +4303,49 @@ bool Image::BindTiles(std::span<const VideoCommon::LevelRect> rects) {
              *allocation = VK_NULL_HANDLE;
              s.bound_bytes -= tile;
          }
@@ -6651,7 +6839,7 @@ index 115e1b0f19..70e75dd5ed 100644
              continue;
          }
          const u32 width = (std::max)(s.width >> level, 1U);
-@@ -4093,7 +4322,8 @@ bool Image::BindTiles(std::span<const VideoCommon::LevelRect> rects) {
+@@ -4126,7 +4355,8 @@ bool Image::BindTiles(std::span<const VideoCommon::LevelRect> rects) {
               ++ty) {
              for (u32 tx = rect.x / s.tile_width; tx <= (rect.x + rect.width - 1) / s.tile_width;
                   ++tx) {
@@ -6661,7 +6849,7 @@ index 115e1b0f19..70e75dd5ed 100644
                  if (allocation != VK_NULL_HANDLE) {
                      continue;
                  }
-@@ -4114,7 +4344,7 @@ bool Image::BindTiles(std::span<const VideoCommon::LevelRect> rects) {
+@@ -4147,7 +4377,7 @@ bool Image::BindTiles(std::span<const VideoCommon::LevelRect> rects) {
                      .subresource{
                          .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
                          .mipLevel = level,
@@ -6670,7 +6858,7 @@ index 115e1b0f19..70e75dd5ed 100644
                      },
                      .offset{static_cast<s32>(x), static_cast<s32>(y), 0},
                      .extent{(std::min)(s.tile_width, width - x), (std::min)(s.tile_height, height - y),
-@@ -4126,32 +4356,6 @@ bool Image::BindTiles(std::span<const VideoCommon::LevelRect> rects) {
+@@ -4159,32 +4389,6 @@ bool Image::BindTiles(std::span<const VideoCommon::LevelRect> rects) {
              }
          }
      }
@@ -6704,7 +6892,7 @@ index 115e1b0f19..70e75dd5ed 100644
          return true;
      }
 diff --git a/src/video_core/renderer_vulkan/vk_texture_cache.h b/src/video_core/renderer_vulkan/vk_texture_cache.h
-index e5d0fd3f07..f5d99be3de 100644
+index 26db816e42..1cc2d8209e 100644
 --- a/src/video_core/renderer_vulkan/vk_texture_cache.h
 +++ b/src/video_core/renderer_vulkan/vk_texture_cache.h
 @@ -6,6 +6,7 @@
@@ -6715,7 +6903,7 @@ index e5d0fd3f07..f5d99be3de 100644
  #include <deque>
  #include <memory>
  #include <optional>
-@@ -169,7 +170,9 @@ public:
+@@ -187,7 +188,9 @@ public:
      [[nodiscard]] std::optional<VideoCore::GameDlssProbe> ProbeGameDlssOutput(
          ImageView& input, ImageView& output, std::optional<std::array<u32, 2>> input_region);
  
@@ -6726,7 +6914,7 @@ index e5d0fd3f07..f5d99be3de 100644
  
      void CopyImageMSAA(Image& dst, Image& src, std::span<const VideoCommon::ImageCopy> copies);
  
-@@ -572,6 +575,14 @@ public:
+@@ -596,6 +599,14 @@ public:
      /// levels in it) device memory where they have none yet. False if that failed.
      bool BindTiles(std::span<const VideoCommon::LevelRect> rects);
  
@@ -6741,7 +6929,7 @@ index e5d0fd3f07..f5d99be3de 100644
      /// SparseTiles images: the host sparse block, in texels, and the first level of the mip tail.
      u32 SparseTileWidth() const noexcept {
          return sparse_layers.tile_width;
-@@ -642,6 +653,8 @@ private:
+@@ -666,6 +677,8 @@ private:
              tail_level = other.tail_level;
              zero_block = std::exchange(other.zero_block, VK_NULL_HANDLE);
              tail_memory = std::exchange(other.tail_memory, VK_NULL_HANDLE);
@@ -6750,7 +6938,7 @@ index e5d0fd3f07..f5d99be3de 100644
              bound_bytes = other.bound_bytes;
              warned = other.warned;
              return *this;
-@@ -661,6 +674,10 @@ private:
+@@ -685,6 +698,10 @@ private:
                      allocator->FreeSparseMemory(allocation);
                  }
              }
@@ -6761,7 +6949,7 @@ index e5d0fd3f07..f5d99be3de 100644
              allocator->FreeSparseMemory(tail_memory);
              allocator->FreeSparseMemory(zero_block);
              zero_block = VK_NULL_HANDLE;
-@@ -679,8 +696,11 @@ private:
+@@ -703,8 +720,11 @@ private:
          u32 tile_height{};
          VkDeviceSize layer_bytes{}; ///< One layer's levels before the mip tail, and its own tail
          std::vector<VmaAllocation> layer_memory; ///< Per layer, null until bound
@@ -6775,10 +6963,10 @@ index e5d0fd3f07..f5d99be3de 100644
          /// SparseTiles: the zeroed block every block without memory of its own is bound to, where
          /// the driver can't sample unbound memory
 diff --git a/src/video_core/texture_cache/texture_cache.h b/src/video_core/texture_cache/texture_cache.h
-index e6d1b370d9..598d077e85 100644
+index 7ca6702aee..36213311f2 100644
 --- a/src/video_core/texture_cache/texture_cache.h
 +++ b/src/video_core/texture_cache/texture_cache.h
-@@ -10,11 +10,14 @@
+@@ -11,6 +11,8 @@
  #include <cstdlib>
  #include <limits>
  #include <map>
@@ -6787,13 +6975,15 @@ index e6d1b370d9..598d077e85 100644
  #include <vector>
  #include <tuple>
  #include <optional>
- #include <bit>
+@@ -18,6 +20,7 @@
+ #include <chrono>
  #include <string>
+ #include <type_traits>
 +#include <unordered_map>
  #include <utility>
  #include "common/container/unordered_map.h"
  #include <boost/container/small_vector.hpp>
-@@ -34,6 +37,7 @@
+@@ -39,6 +42,7 @@
  #include "video_core/nx2_profile.h"
  #include "video_core/render_trace.h"
  #include "video_core/texture_cache/conversion.h"
@@ -6801,7 +6991,7 @@ index e6d1b370d9..598d077e85 100644
  #include "video_core/texture_cache/eviction_age.h"
  #include "video_core/texture_cache/host_memory_limit.h"
  #include "video_core/texture_cache/host_mip_limits.h"
-@@ -51,6 +55,65 @@ namespace VideoCommon {
+@@ -56,6 +60,65 @@ namespace VideoCommon {
      return enabled;
  }
  
@@ -6867,7 +7057,7 @@ index e6d1b370d9..598d077e85 100644
  /// EDEN_NX2_TC_TRACE=1: log every image the cache creates, uploads and deletes.
  [[nodiscard]] inline bool TextureCacheTrace() {
      static const bool enabled = [] {
-@@ -596,11 +659,16 @@ void TextureCache<P>::TickFrame() {
+@@ -1413,11 +1476,16 @@ void TextureCache<P>::TickFrame() {
                      critical_memory = budget - (std::min)(reserved, budget / 2);
                      // The device's budget is not all the room there is: see HostCriticalMemory.
                      // The usage is the driver's, which still counts images waiting to be freed.
@@ -6889,7 +7079,7 @@ index e6d1b370d9..598d077e85 100644
                      critical_memory = (std::min)(critical_memory, host_critical);
                      retention_budget = RetentionBudget(retention_budget, budget);
                      const u64 room_margin =
-@@ -676,7 +744,7 @@ void TextureCache<P>::TickFrame() {
+@@ -1493,7 +1561,7 @@ void TextureCache<P>::TickFrame() {
                                   retention_limit >> 20, retention_budget >> 20);
                          if (commit_room) {
                              LOG_INFO(HW_GPU, "Host memory: {} MiB of commit left, {}",
@@ -6898,7 +7088,7 @@ index e6d1b370d9..598d077e85 100644
                                       critical_memory == host_critical
                                           ? "which bounds the thresholds"
                                           : "the device budget bounds the thresholds");
-@@ -1301,10 +1369,86 @@ bool TextureCache<P>::RescaleRenderTargets() {
+@@ -2143,10 +2211,86 @@ bool TextureCache<P>::RescaleRenderTargets() {
          set_rating(tmp_color_images[index]);
      }
      set_rating(tmp_depth_image);
@@ -6985,7 +7175,7 @@ index e6d1b370d9..598d077e85 100644
  template <class P>
  void TextureCache<P>::UpdateRenderTargets(bool is_clear) {
      using namespace VideoCommon::Dirty;
-@@ -2593,21 +2737,76 @@ void TextureCache<P>::RefreshSparseTiles(Image& image) {
+@@ -3619,21 +3763,76 @@ void TextureCache<P>::RefreshSparseTiles(Image& image) {
          const std::vector<LevelRect> rects =
              SparseTileRects(image.info, ranges, image.SparseTileWidth(), image.SparseTileHeight(),
                              image.SparseTailLevel());
@@ -7068,7 +7258,7 @@ index e6d1b370d9..598d077e85 100644
  template <class P>
  bool TextureCache<P>::BindSparseTiles(Image& image, std::span<const LevelRect> rects) {
      if constexpr (requires { &Image::BindTiles; }) {
-@@ -4603,6 +4802,9 @@ void TextureCache<P>::SynchronizeAliases(ImageId image_id) {
+@@ -5606,6 +5805,9 @@ void TextureCache<P>::SynchronizeAliases(ImageId image_id) {
      });
      const auto& resolution = Settings::values.resolution_info;
      for (const AliasedImage* const aliased : aliased_images) {
@@ -7078,7 +7268,7 @@ index e6d1b370d9..598d077e85 100644
          if (!resolution.active || !any_rescaled) {
              CopyImage(image_id, aliased->id, aliased->copies);
              continue;
-@@ -4688,7 +4890,8 @@ void TextureCache<P>::PrepareImageView(ImageViewId image_view_id, bool is_modifi
+@@ -5701,7 +5903,8 @@ void TextureCache<P>::PrepareImageView(ImageViewId image_view_id, bool is_modifi
  }
  
  template <class P>
@@ -7088,7 +7278,7 @@ index e6d1b370d9..598d077e85 100644
      Image& dst = slot_images[dst_id];
      Image& src = slot_images[src_id];
      if (True(dst.flags & ImageFlagBits::UnwrittenSparse) ||
-@@ -4726,7 +4929,7 @@ void TextureCache<P>::CopyImage(ImageId dst_id, ImageId src_id, std::vector<Imag
+@@ -5739,7 +5942,7 @@ void TextureCache<P>::CopyImage(ImageId dst_id, ImageId src_id, std::vector<Imag
                  return runtime.EmulateCopyImage(dst, src, copies);
              }
          }
@@ -7098,19 +7288,19 @@ index e6d1b370d9..598d077e85 100644
      UNIMPLEMENTED_IF(dst.info.type != ImageType::e2D);
      UNIMPLEMENTED_IF(src.info.type != ImageType::e2D);
 diff --git a/src/video_core/texture_cache/texture_cache_base.h b/src/video_core/texture_cache/texture_cache_base.h
-index 4aca9b3e65..d785f18f14 100644
+index aa31df9ea2..052f2abf8a 100644
 --- a/src/video_core/texture_cache/texture_cache_base.h
 +++ b/src/video_core/texture_cache/texture_cache_base.h
-@@ -5,6 +5,8 @@
- 
+@@ -6,6 +6,8 @@
  #pragma once
  
+ #include <algorithm>
 +#include <source_location>
 +
  #include <atomic>
  #include <chrono>
  #include <deque>
-@@ -251,6 +253,7 @@ class TextureCache : public VideoCommon::ChannelSetupCaches<TextureCacheChannelI
+@@ -256,6 +258,7 @@ class TextureCache : public VideoCommon::ChannelSetupCaches<TextureCacheChannelI
  
      /// Image::BindTiles, counting what it binds in total_used_memory.
      bool BindSparseTiles(Image& image, std::span<const LevelRect> rects);
@@ -7118,7 +7308,7 @@ index 4aca9b3e65..d785f18f14 100644
  
      /// Image::BackTilesWhole, counting what it binds in total_used_memory.
      bool BackSparseTilesWhole(Image& image);
-@@ -364,6 +367,8 @@ public:
+@@ -376,6 +379,8 @@ public:
      /// Updates the Render Targets if they can be rescaled
      /// @retval True if the Render Targets have been rescaled.
      bool RescaleRenderTargets();
@@ -7127,7 +7317,7 @@ index 4aca9b3e65..d785f18f14 100644
  
      /// Update bound render targets and upload memory if necessary
      /// @param is_clear True when the render targets are being used for clears
-@@ -628,7 +633,8 @@ private:
+@@ -650,7 +655,8 @@ private:
      void PrepareImageView(ImageViewId image_view_id, bool is_modification, bool invalidate);
  
      /// Execute copies from one image to the other, even if they are incompatible
@@ -7158,10 +7348,10 @@ index f3ddf5364e..3be7be12ee 100644
  
  struct BufferImageCopy {
 diff --git a/src/video_core/texture_cache/util.cpp b/src/video_core/texture_cache/util.cpp
-index 001bf0218e..2c8e753f5a 100644
+index c1c9b5719c..620fae5c58 100644
 --- a/src/video_core/texture_cache/util.cpp
 +++ b/src/video_core/texture_cache/util.cpp
-@@ -938,15 +938,18 @@ boost::container::small_vector<BufferImageCopy, 16> UnswizzleImage(
+@@ -1006,15 +1006,18 @@ boost::container::small_vector<BufferImageCopy, 16> UnswizzleImage(
  }
  
  namespace {
@@ -7186,7 +7376,7 @@ index 001bf0218e..2c8e753f5a 100644
      u32 block_bytes;
      u32 blocks_per_row;
  };
-@@ -966,8 +969,10 @@ std::vector<BlockLinearLevel> BlockLinearLevels(const ImageInfo& info) {
+@@ -1034,8 +1037,10 @@ std::vector<BlockLinearLevel> BlockLinearLevels(const ImageInfo& info) {
          const u32 stride = Common::AlignUpLog2(num_tiles.width, stride_alignment) << bpp_log2;
          levels.push_back({
              .offset = offset,
@@ -7199,7 +7389,7 @@ index 001bf0218e..2c8e753f5a 100644
              .block_height = block.height,
              .block_texels = GOB_SIZE_X >> bpp_log2,
              .block_rows = GOB_SIZE_Y << block.height,
-@@ -987,13 +992,18 @@ struct RectBlocks {
+@@ -1055,13 +1060,18 @@ struct RectBlocks {
      u32 num_blocks;
  };
  
@@ -7223,7 +7413,7 @@ index 001bf0218e..2c8e753f5a 100644
                                   level.blocks_per_row - first_block),
      };
  }
-@@ -1004,22 +1014,43 @@ u32 BlockRowTexelRows(const BlockLinearLevel& level, u32 row) {
+@@ -1072,22 +1082,43 @@ u32 BlockRowTexelRows(const BlockLinearLevel& level, u32 row) {
  } // Anonymous namespace
  
  std::vector<LevelRect> SparseTileRects(const ImageInfo& info,
@@ -7272,7 +7462,7 @@ index 001bf0218e..2c8e753f5a 100644
              }
              continue;
          }
-@@ -1062,28 +1093,32 @@ std::vector<LevelRect> SparseTileRects(const ImageInfo& info,
+@@ -1130,28 +1161,32 @@ std::vector<LevelRect> SparseTileRects(const ImageInfo& info,
                  while (tx < tiles_x && touched[size_t{ty} * tiles_x + tx]) {
                      ++tx;
                  }
@@ -7310,7 +7500,7 @@ index 001bf0218e..2c8e753f5a 100644
          for (u32 row = blocks.first_row; row <= blocks.last_row; ++row) {
              bytes += (size_t{blocks.num_blocks * level.block_texels} << bpp_log2) *
                       BlockRowTexelRows(level, row);
-@@ -1098,19 +1133,21 @@ std::vector<BufferImageCopy> UnswizzleImageRects(Tegra::MemoryManager& gpu_memor
+@@ -1166,19 +1201,21 @@ std::vector<BufferImageCopy> UnswizzleImageRects(Tegra::MemoryManager& gpu_memor
                                                   std::span<u8> output) {
      const std::vector<BlockLinearLevel> levels = BlockLinearLevels(info);
      const u32 bpp_log2 = BytesPerBlockLog2(info.format);
@@ -7334,7 +7524,7 @@ index 001bf0218e..2c8e753f5a 100644
                                        u64{row} * level.blocks_per_row * level.block_bytes +
                                        u64{blocks.first_block} * level.block_bytes;
              swizzled.assign(row_bytes, 0);
-@@ -1118,22 +1155,29 @@ std::vector<BufferImageCopy> UnswizzleImageRects(Tegra::MemoryManager& gpu_memor
+@@ -1186,22 +1223,29 @@ std::vector<BufferImageCopy> UnswizzleImageRects(Tegra::MemoryManager& gpu_memor
              UnswizzleTexture(output.subspan(output_offset, bytes), swizzled, 1U << bpp_log2, width,
                               texel_rows, 1, level.block_height, 0, 0,
                               gpu_memory.UsesNativeTiling());
@@ -7372,10 +7562,10 @@ index 001bf0218e..2c8e753f5a 100644
              output_offset += bytes;
          }
 diff --git a/src/video_core/texture_cache/util.h b/src/video_core/texture_cache/util.h
-index 10b2849e5f..5df66dc8a2 100644
+index ecf1c126a2..20064e2060 100644
 --- a/src/video_core/texture_cache/util.h
 +++ b/src/video_core/texture_cache/util.h
-@@ -111,9 +111,10 @@ void ExecuteUnswizzlePlan(Tegra::MemoryManager& gpu_memory, const UnswizzlePlan&
+@@ -115,9 +115,10 @@ void PrefaultGuestMemory(Tegra::MemoryManager& gpu_memory, GPUVAddr gpu_addr, si
      std::span<const u8> input, std::span<u8> output,
      Tegra::Texture::UnswizzleWorker* worker = nullptr);
  
@@ -7389,7 +7579,7 @@ index 10b2849e5f..5df66dc8a2 100644
  [[nodiscard]] std::vector<LevelRect> SparseTileRects(const ImageInfo& info,
                                                       std::span<const std::pair<u64, u64>> ranges,
                                                       u32 tile_width, u32 tile_height,
-@@ -122,8 +123,8 @@ void ExecuteUnswizzlePlan(Tegra::MemoryManager& gpu_memory, const UnswizzlePlan&
+@@ -126,8 +127,8 @@ void PrefaultGuestMemory(Tegra::MemoryManager& gpu_memory, GPUVAddr gpu_addr, si
  /// Bytes UnswizzleImageRects writes for `rects`.
  [[nodiscard]] size_t UnswizzledRectsBytes(const ImageInfo& info, std::span<const LevelRect> rects);
  
@@ -7401,10 +7591,10 @@ index 10b2849e5f..5df66dc8a2 100644
                                                                 GPUVAddr gpu_addr,
                                                                 const ImageInfo& info,
 diff --git a/src/video_core/vulkan_common/vulkan_device.cpp b/src/video_core/vulkan_common/vulkan_device.cpp
-index 29baa1e75a..3cba3ed000 100644
+index d0d582efad..2ef8947390 100644
 --- a/src/video_core/vulkan_common/vulkan_device.cpp
 +++ b/src/video_core/vulkan_common/vulkan_device.cpp
-@@ -1676,6 +1676,10 @@ bool Device::GetSuitability(bool requires_swapchain) {
+@@ -1791,6 +1791,10 @@ bool Device::GetSuitability(bool requires_swapchain) {
              VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_PROPERTIES;
          SetNext(next, properties.subgroup_size_control);
      }
@@ -7416,10 +7606,10 @@ index 29baa1e75a..3cba3ed000 100644
          properties.transform_feedback.sType =
              VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TRANSFORM_FEEDBACK_PROPERTIES_EXT;
 diff --git a/src/video_core/vulkan_common/vulkan_device.h b/src/video_core/vulkan_common/vulkan_device.h
-index 2714d6dd61..aa63bcf966 100644
+index 2ca89c8ddc..413e80424d 100644
 --- a/src/video_core/vulkan_common/vulkan_device.h
 +++ b/src/video_core/vulkan_common/vulkan_device.h
-@@ -767,6 +767,11 @@ FN_MAX_LIMIT_LIST
+@@ -785,6 +785,11 @@ FN_MAX_LIMIT_LIST
                 features.mesh_shader.meshShader;
      }
  
@@ -7431,7 +7621,7 @@ index 2714d6dd61..aa63bcf966 100644
      /// Returns true if the device supports VK_KHR_image_format_list.
      bool IsKhrImageFormatListSupported() const {
          return extensions.image_format_list || instance_version >= VK_API_VERSION_1_2;
-@@ -1430,6 +1435,7 @@ private:
+@@ -1460,6 +1465,7 @@ private:
          VkPhysicalDeviceCustomBorderColorPropertiesEXT custom_border_color{};
          VkPhysicalDeviceCooperativeMatrixPropertiesKHR cooperative_matrix{};
          VkPhysicalDeviceShaderIntegerDotProductProperties integer_dot_product{};
@@ -7819,257 +8009,3 @@ index 0000000000..4a38286f50
 +
 +ditto -c -k --keepParent "$app" "$out/lichii-macos-arm64.zip"
 +echo "Packaged $app and $out/lichii-macos-arm64.zip"
-diff --git a/src/dynarmic/src/dynarmic/backend/arm64/block_table.h b/src/dynarmic/src/dynarmic/backend/arm64/block_table.h
-new file mode 100644
-index 0000000000..41a85814b5
---- /dev/null
-+++ b/src/dynarmic/src/dynarmic/backend/arm64/block_table.h
-@@ -0,0 +1,161 @@
-+// SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
-+// SPDX-License-Identifier: GPL-3.0-or-later
-+
-+#pragma once
-+
-+#include <atomic>
-+#include <cstddef>
-+#include <memory>
-+#include <vector>
-+
-+#include "common/common_types.h"
-+
-+namespace Dynarmic::Backend::Arm64 {
-+
-+using CodePtr = std::byte*;
-+
-+/// The code cache's map from a block's location descriptor to its entry point. Any thread may call Find at any
-+/// time, without a lock: the dispatcher of every Jit of a shared cache does, and with one lock around the map those
-+/// lookups waited behind every block being emitted (about 7 s per game load, summed over six cores). Everything
-+/// else needs the caller to hold the cache's lock exclusively.
-+///
-+/// An open-addressing table of atomic slots. A key, once written, stays in its slot: dropping a block clears the
-+/// slot's entry point, and the block compiled for the same location later takes the slot again. A full table is
-+/// replaced by a larger copy; the old one is kept, because a Find may still be walking it. Such a Find can miss a
-+/// block inserted since, or return one dropped since, exactly as a Find that ran a moment earlier would have.
-+class BlockTable {
-+public:
-+    BlockTable() {
-+        Publish(std::make_unique<Table>(initial_capacity));
-+    }
-+
-+    CodePtr Find(u64 key) const {
-+        const Table& table = *current.load(std::memory_order_acquire);
-+        for (std::size_t index = Hash(key) & table.mask;; index = (index + 1) & table.mask) {
-+            const Slot& slot = table.slots[index];
-+            const u64 slot_key = slot.key.load(std::memory_order_acquire);
-+            if (slot_key == key) {
-+                return slot.entry_point.load(std::memory_order_acquire);
-+            }
-+            if (slot_key == empty_key) {
-+                return nullptr;
-+            }
-+        }
-+    }
-+
-+    /// False if the key has an entry point already.
-+    bool Insert(u64 key, CodePtr entry_point) {
-+        if ((keys + 1) * 5 > Capacity() * 3) {
-+            Grow();
-+        }
-+        Table& table = *current.load(std::memory_order_relaxed);
-+        for (std::size_t index = Hash(key) & table.mask;; index = (index + 1) & table.mask) {
-+            Slot& slot = table.slots[index];
-+            const u64 slot_key = slot.key.load(std::memory_order_relaxed);
-+            if (slot_key == key) {
-+                if (slot.entry_point.load(std::memory_order_relaxed) != nullptr) {
-+                    return false;
-+                }
-+                slot.entry_point.store(entry_point, std::memory_order_release);
-+                return true;
-+            }
-+            if (slot_key == empty_key) {
-+                // The entry point first: a Find that sees the key then sees it too.
-+                slot.entry_point.store(entry_point, std::memory_order_release);
-+                slot.key.store(key, std::memory_order_release);
-+                ++keys;
-+                return true;
-+            }
-+        }
-+    }
-+
-+    /// The entry point the key had, or nullptr.
-+    CodePtr Erase(u64 key) {
-+        Table& table = *current.load(std::memory_order_relaxed);
-+        for (std::size_t index = Hash(key) & table.mask;; index = (index + 1) & table.mask) {
-+            Slot& slot = table.slots[index];
-+            const u64 slot_key = slot.key.load(std::memory_order_relaxed);
-+            if (slot_key == key) {
-+                return slot.entry_point.exchange(nullptr, std::memory_order_acq_rel);
-+            }
-+            if (slot_key == empty_key) {
-+                return nullptr;
-+            }
-+        }
-+    }
-+
-+    /// Forgets every block. No Find may run meanwhile: the cache is cleared only when no Jit runs its code.
-+    void Clear() {
-+        Table& table = *current.load(std::memory_order_relaxed);
-+        for (std::size_t index = 0; index <= table.mask; ++index) {
-+            table.slots[index].key.store(empty_key, std::memory_order_relaxed);
-+            table.slots[index].entry_point.store(nullptr, std::memory_order_relaxed);
-+        }
-+        keys = 0;
-+        // Tables replaced before this clear: nothing can still be walking them.
-+        if (tables.size() > 1) {
-+            tables.erase(tables.begin(), tables.end() - 1);
-+        }
-+    }
-+
-+private:
-+    struct Slot {
-+        std::atomic<u64> key{empty_key};
-+        std::atomic<CodePtr> entry_point{nullptr};
-+    };
-+    struct Table {
-+        explicit Table(std::size_t capacity)
-+                : mask{capacity - 1}, slots{std::make_unique<Slot[]>(capacity)} {}
-+        std::size_t mask;
-+        std::unique_ptr<Slot[]> slots;
-+    };
-+
-+    /// No location descriptor has this value (the Jits' own lookup tables use it the same way).
-+    static constexpr u64 empty_key = ~u64{0};
-+    static constexpr std::size_t initial_capacity = std::size_t{1} << 16;
-+
-+    static std::size_t Hash(u64 key) {
-+        key ^= key >> 33;
-+        key *= 0xff51afd7ed558ccdULL;
-+        key ^= key >> 33;
-+        return static_cast<std::size_t>(key);
-+    }
-+
-+    std::size_t Capacity() const {
-+        return current.load(std::memory_order_relaxed)->mask + 1;
-+    }
-+
-+    void Publish(std::unique_ptr<Table> table) {
-+        current.store(table.get(), std::memory_order_release);
-+        tables.push_back(std::move(table));
-+    }
-+
-+    /// Copies the blocks that still have an entry point into a table of twice the size.
-+    void Grow() {
-+        const Table& old = *current.load(std::memory_order_relaxed);
-+        auto table = std::make_unique<Table>((old.mask + 1) * 2);
-+        std::size_t kept = 0;
-+        for (std::size_t index = 0; index <= old.mask; ++index) {
-+            const u64 key = old.slots[index].key.load(std::memory_order_relaxed);
-+            const CodePtr entry_point = old.slots[index].entry_point.load(std::memory_order_relaxed);
-+            if (key == empty_key || entry_point == nullptr) {
-+                continue;
-+            }
-+            std::size_t to = Hash(key) & table->mask;
-+            while (table->slots[to].key.load(std::memory_order_relaxed) != empty_key) {
-+                to = (to + 1) & table->mask;
-+            }
-+            table->slots[to].entry_point.store(entry_point, std::memory_order_relaxed);
-+            table->slots[to].key.store(key, std::memory_order_relaxed);
-+            ++kept;
-+        }
-+        keys = kept;
-+        Publish(std::move(table));
-+    }
-+
-+    std::atomic<Table*> current{nullptr};
-+    std::vector<std::unique_ptr<Table>> tables;  ///< The last one is `current`
-+    std::size_t keys = 0;  ///< Slots of `current` with a key
-+};
-+
-+}  // namespace Dynarmic::Backend::Arm64
-diff --git a/src/dynarmic/src/dynarmic/backend/arm64/jit_trace.h b/src/dynarmic/src/dynarmic/backend/arm64/jit_trace.h
-new file mode 100644
-index 0000000000..f109dc1d96
---- /dev/null
-+++ b/src/dynarmic/src/dynarmic/backend/arm64/jit_trace.h
-@@ -0,0 +1,81 @@
-+// SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
-+// SPDX-License-Identifier: GPL-3.0-or-later
-+
-+#pragma once
-+
-+#include <chrono>
-+#include <cstdio>
-+#include <cstdlib>
-+#include <mutex>
-+#include <utility>
-+#include <vector>
-+
-+#include "common/common_types.h"
-+
-+namespace Dynarmic::Backend::Arm64::JitTrace {
-+
-+/// DYNARMIC_JIT_TRACE=<file>: records what a program asks of the arm64 code cache, so that the cache can be
-+/// benchmarked afterwards with tests/A64 jit_cache_replay and no program at all. Recorded: the block lookups that
-+/// miss a Jit's own table (hits there cost nothing and are not), every block compiled with the guest instructions
-+/// it was translated from, fastmem faults, invalidated ranges and cache clears; each with the time and the Jit.
-+///
-+/// File: records of 32 bytes, little endian: u8 type, u8 jit, u16 flags, u32 count, u64 time_ns, u64 a, u64 b;
-+/// a Compile record is followed by `count` pairs of (u64 guest address, u64 instruction word).
-+enum class Type : u8 {
-+    Header = 0,      ///< a = code cache size, flags = 1 if shared between Jits
-+    Lookup = 1,      ///< a = location descriptor; flags: 0 found, 1 compiled here, 2 translated here but found emitted
-+    Compile = 2,     ///< a = location descriptor, count = instructions that follow
-+    Fault = 3,       ///< a = location descriptor of the block, b = index of the access; flags: 1 the code was stale, 2 a block was dropped
-+    Invalidate = 4,  ///< a = start address, b = length
-+    Clear = 5,       ///< flags: 1 the cache was full
-+};
-+
-+struct Record {
-+    u8 type;
-+    u8 jit;
-+    u16 flags;
-+    u32 count;
-+    u64 time_ns;
-+    u64 a;
-+    u64 b;
-+};
-+static_assert(sizeof(Record) == 32);
-+
-+inline std::FILE* File() {
-+    static std::FILE* const file = [] {
-+        const char* const path = std::getenv("DYNARMIC_JIT_TRACE");
-+        std::FILE* const opened = path && *path ? std::fopen(path, "wb") : nullptr;
-+        if (opened) {
-+            std::setvbuf(opened, nullptr, _IOFBF, 8 << 20);
-+        }
-+        return opened;
-+    }();
-+    return file;
-+}
-+
-+inline bool Enabled() {
-+    return File() != nullptr;
-+}
-+
-+inline void Write(Type type, u32 jit, u16 flags, u64 a, u64 b, const std::vector<std::pair<u64, u64>>* code = nullptr) {
-+    std::FILE* const file = File();
-+    if (!file) {
-+        return;
-+    }
-+    static const auto start = std::chrono::steady_clock::now();
-+    static std::mutex mutex;
-+    const Record record{
-+        static_cast<u8>(type), static_cast<u8>(jit), flags, code ? static_cast<u32>(code->size()) : 0,
-+        static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count()),
-+        a, b};
-+    std::scoped_lock lock{mutex};
-+    std::fwrite(&record, sizeof(record), 1, file);
-+    if (code && !code->empty()) {
-+        std::fwrite(code->data(), sizeof(code->front()), code->size(), file);
-+    }
-+    if (type == Type::Clear || type == Type::Header) {
-+        std::fflush(file);
-+    }
-+}
-+
-+}  // namespace Dynarmic::Backend::Arm64::JitTrace

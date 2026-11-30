@@ -1,4 +1,4 @@
-"""show.py SECONDS: compact per-stop dump of the last N seconds (for the Y/ZR tests)."""
+"""tail.py SECONDS: compact per-stop dump of the last N seconds (for the Y/ZR tests)."""
 import json, sys, time
 cut = time.time() - float(sys.argv[1])
 sys.path.insert(0, __file__.rsplit("/", 1)[0])

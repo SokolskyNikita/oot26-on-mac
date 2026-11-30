@@ -31,10 +31,6 @@ STALL_STEP_M = 0.3          # a chunk that moved Link less than this did not mov
 STALL_CHUNKS = 2            # more such chunks in a row than this: he stood still
 
 
-class NotAHarnessRun(SystemExit):
-    pass
-
-
 def quantile(sorted_values, f):
     """The harness's percentile (harness.py stats): the value at index int(f * n) of the sorted list."""
     if not sorted_values:
@@ -288,18 +284,10 @@ class Run:
         return out
 
 
-def _is_verify_run(path, res):
-    return (path / "meta.json").exists() or ("lichii_600_present_windows" in res and "marks" not in res)
-
-
 def load_run(path, log_clock="auto"):
     """The Runs of one harness run folder (one per variant)."""
     path = Path(path)
     res = json.loads((path / "result.json").read_text())
-    if _is_verify_run(path, res):
-        raise NotAHarnessRun(f"{path} is a run folder of an earlier single-run checker (meta.json, marks loaded-standing, "
-                             f"walk1, walk2), whose result.json has another schema. The readers in tools/diag take "
-                             f"harness run folders (tools/harness/runs/ab-…/LABEL)")
     variants = (res.get("spec") or {}).get("variants")
     if variants:
         return [Run(path, res, prefix=v["label"] + "/", log_clock=log_clock) for v in variants

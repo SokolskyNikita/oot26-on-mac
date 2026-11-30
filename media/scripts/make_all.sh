@@ -55,5 +55,5 @@ fi
 $PY scripts/pair.py "$SHOTS/stock-228.png" "$SHOTS/all-in-one.png" stock-vs-combined.png \
   --title "Stock Lichii build 228 against the first combined build (all-in-one)" \
   --before-label "Stock release 228 with its bundled MoltenVK, mesh shaders emulated: 39.4–39.6 ms standing." \
-  --after-label "All-in-one (Lichii patches 0001–0005, MoltenVK patches 0001–0005, native mesh shaders): 27.9–29.2 ms standing. Picture matches stock by eye." \
+  --after-label "All-in-one (Lichii PRs #1970, #2022, #1902; MoltenVK PRs #2842, #2843, #2897; a newer SPIRV-Cross; this repository's mesh fixes; native mesh shaders): 27.9–29.2 ms standing. Picture matches stock by eye." \
   --note "Kokiri Forest spawn, 2026-11-16, game area only; frame times from research/mac-performance/README.md (Results, rows 0 and 2, harness V). Images: research/mac-performance/shots/stock-228.png and all-in-one.png."

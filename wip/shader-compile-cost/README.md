@@ -218,13 +218,13 @@ Build the Swift tools with `swiftc -O NAME.swift -o NAME` and `dumpopts.m` with
 | `tools/bench.swift` | cold compile timing of fragment sources: library and pipeline step, threads (`-j`), language version (`-lang`), extra arguments (`-args`), option properties (`-kv`), pipeline settings (`-pipekv`), a prebuilt library (`-metallib`), a binary archive (`-archive`) |
 | `tools/prep_headers.sh`, `tools/slim.py` | the slim texture class generator and the header preparation it needs |
 | `tools/dumpopts.m` | lists compile option properties and environment-style names in Apple's Metal libraries |
-| `tools/probe.swift`, `tools/sweepargs.sh`, `tools/sweepenv.sh`, `tools/phase2.sh` | which arguments the compiler accepts; timing of each argument, environment name, value argument and pipeline key on one shader; code size of each |
-| `tools/cmpgpu.py`, `tools/cmparch.py`, `tools/cmpstage.py`, `tools/stages.swift` | compare the GPU code inside binary archives of two builds, per stage; build vertex, compute, mesh and object pipelines into archives |
+| `tools/probe.swift`, `tools/sweepargs.sh`, `tools/sweepenv.sh`, `tools/phase2.sh` | which arguments the compiler accepts; timing of each argument, environment name, value argument and pipeline key on one shader; code size of each. The accepted arguments they read (`ok.txt`) are column 1 of the argument sweep: `grep -v '^BASELINE' data/argument-sweep.tsv \| cut -f1 > ok.txt` |
+| `tools/cmparch.py`, `tools/cmpstage.py`, `tools/stages.swift` | compare the GPU code inside binary archives of two builds, per stage; build vertex, compute, mesh and object pipelines into archives |
 | `tools/cbench.swift`, `tools/spec.swift` | compute pipeline timing with `agx_disable_licm`; Metal 4 specialisation timing |
 | `tools/gpusize.py` | fragment and vertex GPU code size inside a serialised binary archive (`bench -archive`) |
 | `tools/bench4.swift` | the same timing through Metal 4's `MTL4Compiler` |
 | `tools/dumppipe.m`, `tools/dumpstr.m` | private pipeline-descriptor settings; every string of the Metal, compiler and driver images |
-| `tools/profsum.py`, `tools/profleaf.py` | summarise a `sample` profile of `MTLCompilerService` by pass and by leaf function |
+| `tools/profsum.py` | summarise a `sample` profile of `MTLCompilerService` by pass (`pass`) and by leaf function (`leaf`) |
 | `tools/repack.py` | swaps the bitcode of a one-function metallib |
 
 ## Open

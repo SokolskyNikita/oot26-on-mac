@@ -52,7 +52,7 @@ for fast in [false, true] {
     for i in 0..<N { let x = A[i], y = B[i]; cnt += 1
         func same(_ a: Float, _ b: Float) -> Bool { a.bitPattern == b.bitPattern || (a.isNaN && b.isNaN) }
         if !same(O[i*16+5], x * y) && !(x * y).isSubnormal { mulDiff += 1 }; if !same(O[i*16+7], x + y) && !(x + y).isSubnormal { addDiff += 1 }
-        let z = A[(i + 1) % N]; let sep = x * y + z, fused = (x * y).addingProduct(0, 0) == 0 ? x.addingProduct(0,0) : 0; _ = fused
+        let z = A[(i + 1) % N]; let sep = x * y + z
         let fu = z.addingProduct(x, y)
         if !same(O[i*16+12], sep) && same(O[i*16+12], fu) && !sep.isSubnormal { fmaContract += 1 }
         if !same(O[i*16+13], fu) && !fu.isSubnormal { fmaWrong += 1 } }

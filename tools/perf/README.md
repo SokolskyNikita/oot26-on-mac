@@ -5,10 +5,10 @@ its patches and of the `P60_*` / `MVK_P60_*` switches). The readers of the Molte
 trace (per frame, per signature, GPU idle gaps against the sync events) are `tools/diag/gpu.py`
 ([`../diag`](../diag/README.md)), which reads them from a harness run folder.
 
-- `hmma/` has the sources of the upscale-kernel tools (`hmtime.swift`, `mkvariants.py`, `mkcse.py`). The built
+- `hmma/` has the sources of the upscale-kernel tools (`hmtime.swift`, `mkvariants.py`). The built
   `hmtime`, the generated variants and the captured frames (game data) are not in this repository.
-- `patches/upstream/moltenvk-mesh-cull-mode.patch` (repository root) is the cull-mode fix as a plain diff; the
-  same change is `patches/moltenvk/0010-mesh-apply-the-pipeline-s-cull-mode-to-mesh-draws.patch` in the series.
+- `patches/moltenvk/0010-mesh-apply-the-pipeline-s-cull-mode-to-mesh-draws.patch` (repository root) is the cull-mode
+  fix.
 
 | Script | What it does |
 | --- | --- |

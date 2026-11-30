@@ -22,7 +22,7 @@ int main(int argc, char **argv) {
         props("MTLCompileOptions"); props("MTLRenderPipelineDescriptorInternal"); props("MTLBinaryArchiveDescriptor");
         const char *extra[] = {"/System/Library/PrivateFrameworks/MTLCompiler.framework/MTLCompiler",
             "/System/Library/PrivateFrameworks/GPUCompiler.framework/GPUCompiler",
-            "/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/32023/Libraries/libGPUCompilerImplLazy.dylib",
+            "/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/Current/Libraries/libGPUCompilerImplLazy.dylib",
             "/System/Library/PrivateFrameworks/AGXCompilerCore.framework/AGXCompilerCore",
             "/System/Library/PrivateFrameworks/AGXCompilerConnection.framework/AGXCompilerConnection"};
         for (int i = 0; i < 5; i++) if (!dlopen(extra[i], RTLD_LAZY)) printf("dlopen failed: %s\n", extra[i]);

@@ -2,7 +2,6 @@
 # build-mvk-par.sh: build the parallel-shader-compile MoltenVK variants (our parallel readData patch "pown", upstream PRs 2901 / 2905 / both, applied in
 # APFS clones moltenvk-pown, -p2901, -p2905, -pboth) and assemble app-mvk<variant> = app-practice with that libMoltenVK.
 set -u
-REPO=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 HERE=${VARIANT_TREE:?set VARIANT_TREE to a folder that holds the lichii/ and moltenvk/ source trees to build variants in}
 for v in pown p2901 p2905 pboth; do
   echo "[$(date +%H:%M:%S)] == $v"

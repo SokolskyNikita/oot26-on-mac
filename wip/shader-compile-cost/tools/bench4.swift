@@ -1,7 +1,7 @@
 // bench4: cold compile timing of fragment MSL through the Metal 4 compiler (MTL4Compiler), next to the old path.
 // Usage: MTL_SHADER_CACHE_SIZE=0 bench4 [flags] FS.metal...
 // Per file: compiler.makeLibrary(descriptor:) (MSL -> AIR) and compiler.makeRenderPipelineState(descriptor:) (AIR -> GPU
-// code), with the same synthetic vertex shader, compile options and colour formats as ../bench.swift. Each compile
+// code), with the same synthetic vertex shader, compile options and colour formats as bench.swift. Each compile
 // gets a fresh entry-point name so nothing is reused.
 // Flags:
 //   -j N           N concurrent compiles (OperationQueue), wall time reported

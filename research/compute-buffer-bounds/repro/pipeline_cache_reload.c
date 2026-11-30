@@ -1,9 +1,12 @@
+// pipeline_cache_reload DYLIB PUSH [CACHE_IN|-] [CACHE_OUT]: builds the 6 + 31 buffer pipeline of t.spv (PUSH 1: push set,
+// 0: ordinary set) with a VkPipelineCache made from CACHE_IN (or empty), then saves the cache to CACHE_OUT.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <dlfcn.h>
 #include <vulkan/vulkan.h>
 int main(int c,char**v){
+ if(c<3){fprintf(stderr,"usage: %s DYLIB PUSH [CACHE_IN|-] [CACHE_OUT]\n",v[0]);return 2;}
  int push=atoi(v[2]);
  void*h=dlopen(v[1],RTLD_NOW); PFN_vkGetInstanceProcAddr gipa=dlsym(h,"vkGetInstanceProcAddr");
  #define G(n) PFN_##n n=(PFN_##n)gipa(inst,#n)

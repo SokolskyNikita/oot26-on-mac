@@ -17,14 +17,14 @@ import lock  # noqa: E402
 import session  # noqa: E402
 import metalcache  # noqa: E402
 import runplan  # noqa: E402
-import dbg  # noqa: E402
-import drive_dbg  # noqa: E402
+import debug_server as dbg  # noqa: E402
+import drive_debug_server  # noqa: E402
 import drive_sloperina  # noqa: E402
 import roots  # noqa: E402
 import measure  # noqa: E402
-from dbg import call, kab  # noqa: E402
+from debug_server import call, kab  # noqa: E402
 from frameclock import HOOK, HOOK_PORT, build_hook, count, hook, tmark  # noqa: E402
-from link import find_link, pos  # noqa: E402
+from link_actor import find_link, pos  # noqa: E402
 from measure import stats  # noqa: E402
 from roots import CONFIG, DEFAULT_APP, GAME, HERE, JSDBG, run_home, set_cfg, tool_binds_restore, tool_binds_set, use_home  # noqa: E402
 from saves import LOAD_SLOT, library_save, resolve_save, save_library, stage_save  # noqa: E402
@@ -49,8 +49,8 @@ def boot_progress(t0, rd, cache):
     return " \u00b7 ".join(parts)
 
 
-# Screens compared on a part only: the Load dialogs sit on an animated scene, so only the save card counts.
 def snap(rd, name, height=540):
+    """A debug-server screenshot, kept in the run folder as NAME.png."""
     src = call("screenshot", height=height, save=True)["path"]
     dst = rd / f"{name}.png"; dst.write_bytes(Path(src).read_bytes())
     return dst
@@ -78,21 +78,22 @@ UI_SLOT, LIST, DIALOG, LOADING, HUD, CURSOR_OFF = 0x84c9e098, 36, 38, 55, 0, 0x1
 GUEST_CRASH_LINES = ("Unhandled guest exception", "Cannot execute instruction at unmapped address")
 
 
+def _u64s(a, n=1):
+    return [int(x, 16) for x in call("read_memory", address=hex(a), size=8 * n, **{"as": "u64"})["u64"]]
+
+
 def ui_screens():
     """{slot: object} of the open UI screens."""
-    q = lambda a, n=1: [int(x, 16) for x in call("read_memory", address=hex(a), size=8 * n, **{"as": "u64"})["u64"]]
-    ui = q(q(kab(UI_SLOT))[0])[0]; cnt, arr = q(ui + 8, 2)
-    return {i: e for i, e in enumerate(q(arr, cnt)) if e}
+    ui = _u64s(_u64s(kab(UI_SLOT))[0])[0]; cnt, arr = _u64s(ui + 8, 2)
+    return {i: e for i, e in enumerate(_u64s(arr, cnt)) if e}
 
 
 def ui_signature():
     """The UI state in one dict: the set slots of the UI manager's screen list (slot: vtable as an offset in
     main) and the scene's vtable. How the menu states above were told apart; `harness.py status` prints it."""
-    q = lambda a, n=1: [int(x, 16) for x in call("read_memory", address=hex(a), size=8 * n, **{"as": "u64"})["u64"]]
-    ui = q(q(kab(UI_SLOT))[0])[0]; cnt, arr = q(ui + 8, 2)
-    scr = {i: q(e)[0] - dbg.MAIN for i, e in enumerate(q(arr, cnt)) if e}
-    sm = q(kab(0x84eb7648))[0]; cur = q(sm + 0x1f0)[0]
-    return {"screens": {i: hex(v) for i, v in sorted(scr.items())}, "scene": hex(q(cur)[0] - dbg.MAIN) if cur else None}
+    scr = {i: _u64s(e)[0] - dbg.MAIN for i, e in ui_screens().items()}
+    sm = _u64s(kab(0x84eb7648))[0]; cur = _u64s(sm + 0x1f0)[0]
+    return {"screens": {i: hex(v) for i, v in sorted(scr.items())}, "scene": hex(_u64s(cur)[0] - dbg.MAIN) if cur else None}
 
 
 def list_cursor(scr):
@@ -174,9 +175,14 @@ def _cold_or_warm(spec, out, attempt):
             hold.rename(cache)
 
 
+BUILD_PATTERN = "[n]inja (-j [0-9]+ )?(lichii|eden-cli)$"
+
+
 def my_builds():
-    """This project's variant builds (path-60's prebuild-variants.sh / build.sh: "ninja -j 6 lichii")."""
-    out = subprocess.run(["pgrep", "-f", "[n]inja -j 6 lichii"], capture_output=True, text=True).stdout.split()
+    """This project's Lichii builds: the ninja that `cmake --build … --target lichii` starts, from build.sh
+    ("ninja lichii", "ninja eden-cli") or build-variants/prebuild-variants.sh ("ninja -j 6 lichii"). MoltenVK
+    builds (a bare "ninja") are not told apart from other projects' and are not counted."""
+    out = subprocess.run(["pgrep", "-f", BUILD_PATTERN], capture_output=True, text=True).stdout.split()
     return [p for p in out if p.isdigit()]
 
 
@@ -189,12 +195,11 @@ def wait_for_builds(label):
             print(f"{label}: waiting for builds {my_builds()}", flush=True); said = True
         time.sleep(10)
     return round(time.time() - waited, 1)
+
+
 def boot(r):
     """Launch to the title screen: wait for frames, read main's address. A "boot" run ends here."""
-    spec, rd, res, proc, alive, title, mark, h, app, server, cache, attempt, drive, jsdbg, mc_before = (
-        r.spec, r.rd, r.res, r.proc, r.alive, r.title, r.mark, r.h, r.app, r.server, r.cache, r.attempt, r.drive,
-        r.jsdbg, r.mc_before)
-    old_log_ino = r.old_log_ino
+    rd, res, proc, alive, title, cache = r.rd, r.res, r.proc, r.alive, r.title, r.cache
     r.t0 = t0 = time.time(); tmark(res, "start")
     # title screen: wait for ~900 presents
     last_n, last_t = -1, time.time()
@@ -204,7 +209,7 @@ def boot(r):
         if not alive():
             raise RuntimeError("lichii died during boot")
         title(boot_progress(t0, rd, cache))              # from the start: a cold boot shows no frames for minutes
-        if server and "speed_limit_off" not in res:
+        if "speed_limit_off" not in res:
             try:                                  # unlimited from the first moment the server answers (~1 s)
                 res["speed_limit_off"] = call("speed_limit", on=False, timeout=2)
             except Exception:
@@ -241,17 +246,14 @@ def boot(r):
     if not m:
         raise RuntimeError("main's load address is not in the log")
     dbg.MAIN = int(m.group(1), 16); res["main_base"] = m.group(1)   # ASLR: differs every boot
-    r.prof = prof = runplan.profile(spec)
-    if prof == "boot":                            # the title screen is up: every cached shader is built
+    if r.prof == "boot":                            # the title screen is up: every cached shader is built
         res["t_load_done"] = time.time()
         raise ProfileDone()
 
 
 def load(r):
     """The menus and the save: Link stands in the game when this returns (r.actor)."""
-    spec, rd, res, proc, alive, title, mark, h, app, server, cache, attempt, drive, jsdbg, mc_before = (
-        r.spec, r.rd, r.res, r.proc, r.alive, r.title, r.mark, r.h, r.app, r.server, r.cache, r.attempt, r.drive,
-        r.jsdbg, r.mc_before)
+    spec, rd, res, title, drive = r.spec, r.rd, r.res, r.title, r.drive
     save = spec.get("save", CONFIG["save"]); spawn = spec.get("expect_spawn", CONFIG.get("expect_spawn"))
     fixed = spec.get("save_index", CONFIG.get("save_index"))
     lib = library_save(save)
@@ -289,16 +291,12 @@ def load(r):
 
 def hold(r):
     """With "hold": keep the game up for clients until it is released (session.py)."""
-    spec, rd, res, proc, alive, title, mark, h, app, server, cache, attempt, drive, jsdbg, mc_before = (
-        r.spec, r.rd, r.res, r.proc, r.alive, r.title, r.mark, r.h, r.app, r.server, r.cache, r.attempt, r.drive,
-        r.jsdbg, r.mc_before)
+    spec, rd, proc, alive, title, h, attempt = r.spec, r.rd, r.proc, r.alive, r.title, r.h, r.attempt
     actor, t0 = r.actor, r.t0
-    if not spec.get("hold"):
-        return
     if spec.get("hold"):
         # Right after the load, before Link moves: keep the game running for clients while the session file
         # exists (session.py; at most hold_max_s seconds). The file gives main's address and Link's object,
-        # which dbg.py needs, the SD card folder for sloperinaGZ's remote control, and this Lichii and the
+        # which debug_server.py needs, the SD card folder for sloperinaGZ's remote control, and this Lichii and the
         # attempt ("2/3 retry" after a crash), so a client can tell that the game it drives was restarted;
         # if Lichii dies while held, the file beside it ending in .died says so at once.
         sd = h.dirs["data"] / "sdmc"
@@ -310,6 +308,7 @@ def hold(r):
         title("held"); print(f"{spec['label']}: held, main {dbg.MAIN:#x}; `harness.py release` to go on", flush=True)
         t_hold = time.time()
         while same() and alive() and time.time() - t_hold < float(spec.get("hold_max_s", 900)):
+            lock.renew_lock(spec.get("lock_minutes"))   # a held game that is alive is progress; hold_max_s bounds it
             time.sleep(1)
         if not alive():
             reports = sorted(Path.home().glob("Library/Logs/DiagnosticReports/lichii*.ips"),
@@ -327,9 +326,8 @@ def hold(r):
 
 def finish(r):
     """Always: stop Lichii, keep its log, put the config and the practice tool's settings back."""
-    spec, rd, res, proc, alive, title, mark, h, app, server, cache, attempt, drive, jsdbg, mc_before = (
-        r.spec, r.rd, r.res, r.proc, r.alive, r.title, r.mark, r.h, r.app, r.server, r.cache, r.attempt, r.drive,
-        r.jsdbg, r.mc_before)
+    spec, rd, res, proc, alive, h, app, jsdbg, mc_before = (
+        r.spec, r.rd, r.res, r.proc, r.alive, r.h, r.app, r.jsdbg, r.mc_before)
     t0 = r.t0
     if alive():                               # first of all: nothing below may leave a Lichii running
         os.killpg(proc.pid, signal.SIGKILL)
@@ -364,20 +362,24 @@ def _one_run(spec, out, attempt="1/1"):
     rd = out / spec["label"]; rd.mkdir(parents=True, exist_ok=True)
     for f in rd.glob("frames.bin"):
         f.unlink()
-    server = spec.get("server", True)
-    if not server:
+    if not spec.get("server", True):
         raise SystemExit("server-off runs are not supported: without the debug server the menus can only be driven "
                          "blind, which is not reliable (2026-11-17)")
     h = run_home(spec); use_home(h); h.check()
-    set_cfg(spec.get("cfg", {}))
-    drive = pick_driver(spec, h)                      # how the run presses buttons (drive_sloperina.py, drive_dbg.py)
-    tool_binds_set(h, {**({"remote_control": 1} if drive.NAME == "sloperina" else {}), **(spec.get("tool") or {})})
+    drive = pick_driver(spec, h)                      # how the run presses buttons (drive_sloperina.py, drive_debug_server.py)
+    lldb_py = None
+    if spec.get("jsdbg"):                             # the lldb logger needs lldb's Python module: before Lichii starts
+        try:
+            lldb_py = subprocess.run(["lldb", "-P"], capture_output=True, text=True).stdout.strip()
+        except OSError as e:
+            raise SystemExit(f"{spec['label']}: \"jsdbg\" needs lldb (the Xcode command line tools): {e}")
+        if not lldb_py:
+            raise SystemExit(f"{spec['label']}: \"jsdbg\": `lldb -P` named no Python module folder")
     env = dict(os.environ)
     env.update(h.env())                               # a private data root, when the run has one
     env.update({"MVK_P60_NO_APPNAP": "1", "VERIFY_DIR": str(rd), "VERIFY_PORT": str(HOOK_PORT),
                 "DYLD_INSERT_LIBRARIES": str(HOOK)})
-    if server:
-        env.update({"EDEN_NX2_DEBUG_SERVER": "127.0.0.1:6545", "EDEN_NX2_DEBUG_DIR": str(rd / "dumps")})
+    env.update({"EDEN_NX2_DEBUG_SERVER": "127.0.0.1:6545", "EDEN_NX2_DEBUG_DIR": str(rd / "dumps")})
     env.update({k: str(v).replace("{rd}", str(rd)) for k, v in spec.get("env", {}).items()})
     if spec.get("variants"):
         env["EDEN_NX2_HVF_CTL"] = str(rd / "hvf_ctl.txt")
@@ -394,29 +396,6 @@ def _one_run(spec, out, attempt="1/1"):
     if h.root:
         res["home"] = str(h.root)
     old_log_ino = roots.LOG.stat().st_ino if roots.LOG.exists() else None
-    with open(rd / "stderr.log", "wb") as err:
-        proc = subprocess.Popen([str(app / "Contents/MacOS/lichii"), *spec.get("args", []), str(GAME)], env=env, stdout=err,
-                                stderr=subprocess.STDOUT, start_new_session=True)
-    lock.set_lock_lichii(proc.pid)   # so that whoever takes the lock over can stop this Lichii
-    jsdbg = None
-    if spec.get("jsdbg"):
-        # Attach only once the guest is held for the debugger: a continue sent before that is lost and the guest
-        # then waits forever (seen 2026-11-17: attach at 2.87 s, process held at 2.94 s).
-        t_wait = time.time()
-        while time.time() - t_wait < 120 and proc.poll() is None:
-            if roots.LOG.exists() and roots.LOG.stat().st_ino != old_log_ino and \
-                    "suspending guest process until a debugger" in roots.LOG.read_text(errors="replace"):
-                break
-            time.sleep(0.2)
-        # Lichii with use_gdbstub waits at boot for a debugger: attach JSDBG/jsdbg.py (lldb), which then
-        # continues it. "arm" also sets its per-frame breakpoints once the game has settled.
-        dbgdir = JSDBG
-        lldb_py = subprocess.run(["lldb", "-P"], capture_output=True, text=True).stdout.strip()
-        (dbgdir / "jsdbg.cmd").unlink(missing_ok=True)
-        jsdbg = subprocess.Popen(["/usr/bin/python3", str(dbgdir / "jsdbg.py"), str(rd / "jsdbg.log")], cwd=dbgdir,
-                                 env=dict(os.environ, PYTHONPATH=lldb_py), stdout=open(rd / "jsdbg.out", "wb"),
-                                 stderr=subprocess.STDOUT, start_new_session=True)
-    alive = lambda: proc.poll() is None
     session_name = CONFIG.get("session_name", "emu-options")
     desc = (spec.get("desc") or f"Check frame time at the spawn with {spec['label']}")[:120]
     # Every step reported is a sign of progress: it renews the lock's lease (30 minutes, or the spec's "lock_minutes",
@@ -425,10 +404,38 @@ def _one_run(spec, out, attempt="1/1"):
     title = lambda step: (lock.renew_lock(spec.get("lock_minutes")),
                           hook(f"title {session_name} \u00b7 {spec['label']} \u00b7 {attempt} \u00b7 {step}{cold_tag} \u2016 {desc}"))
     mark = lambda name: (res["marks"].__setitem__(name, count()), title(name), tmark(res, name))
-    r = types.SimpleNamespace(spec=spec, rd=rd, res=res, proc=proc, alive=alive, title=title, mark=mark, h=h, app=app,
-                              server=server, cache=cache, attempt=attempt, drive=drive, jsdbg=jsdbg, mc_before=mc_before,
-                              old_log_ino=old_log_ino, t0=time.time(), actor=None, cur=None, prof=runplan.profile(spec))
+    # The shared files change last, and from here on finish() puts them back: the config, the practice tool's binds.
     try:
+        set_cfg(spec.get("cfg", {}))
+        tool_binds_set(h, {**({"remote_control": 1} if drive.NAME == "sloperina" else {}), **(spec.get("tool") or {})})
+        with open(rd / "stderr.log", "wb") as err:
+            proc = subprocess.Popen([str(app / "Contents/MacOS/lichii"), *spec.get("args", []), str(GAME)], env=env,
+                                    stdout=err, stderr=subprocess.STDOUT, start_new_session=True)
+    except BaseException:
+        roots.CFG.write_text(roots.MASTER.read_text()); tool_binds_restore(h)
+        raise
+    alive = lambda: proc.poll() is None
+    r = types.SimpleNamespace(spec=spec, rd=rd, res=res, proc=proc, alive=alive, title=title, mark=mark, h=h, app=app,
+                              cache=cache, attempt=attempt, drive=drive, jsdbg=None, mc_before=mc_before,
+                              t0=time.time(), actor=None, prof=runplan.profile(spec))
+    try:
+        lock.set_lock_lichii(proc.pid)   # so that whoever takes the lock over can stop this Lichii
+        if spec.get("jsdbg"):
+            # Attach only once the guest is held for the debugger: a continue sent before that is lost and the guest
+            # then waits forever (seen 2026-11-17: attach at 2.87 s, process held at 2.94 s).
+            t_wait = time.time()
+            while time.time() - t_wait < 120 and proc.poll() is None:
+                if roots.LOG.exists() and roots.LOG.stat().st_ino != old_log_ino and \
+                        "suspending guest process until a debugger" in roots.LOG.read_text(errors="replace"):
+                    break
+                time.sleep(0.2)
+            # Lichii with use_gdbstub waits at boot for a debugger: attach JSDBG/bp_logger.py (lldb), which then
+            # continues it. "arm" also sets its per-frame breakpoints once the game has settled (measure.py).
+            for stale in ("jsdbg.cmd", "jsdbg.int"):  # command files a previous logger never took
+                (JSDBG / stale).unlink(missing_ok=True)
+            r.jsdbg = subprocess.Popen(["/usr/bin/python3", str(JSDBG / "bp_logger.py"), str(rd / "jsdbg.log")], cwd=JSDBG,
+                                       env=dict(os.environ, PYTHONPATH=lldb_py), stdout=open(rd / "jsdbg.out", "wb"),
+                                       stderr=subprocess.STDOUT, start_new_session=True)
         boot(r)
         load(r)
         hold(r)
@@ -441,7 +448,7 @@ def _one_run(spec, out, attempt="1/1"):
         title("done"); res["outcome"] = "completed"
     except Exception as e:
         res["outcome"] = "killed externally" if not alive() else f"error: {e}"
-        if server and alive():
+        if alive():
             failure_dump(rd, res)
     finally:
         finish(r)
@@ -456,7 +463,7 @@ def _one_run(spec, out, attempt="1/1"):
     # "Cannot execute instruction at unmapped address" (a jump into nothing, KNOWN-ISSUES KI-2).
     if res["outcome"] != "completed" and log_path.exists() and \
             any(t in log_path.read_text(errors="replace") for t in GUEST_CRASH_LINES):
-        res["outcome"] = "error: guest crashed (" + res["outcome"][7:80] + ")"
+        res["outcome"] = "error: guest crashed (" + res["outcome"].removeprefix("error: ")[:73] + ")"
     res["loadavg_after"] = os.getloadavg()
     (rd / "result.json").write_text(json.dumps(res, indent=1))
     return res
@@ -506,8 +513,8 @@ def preflight(spec):
         if library_save(s.get("save", CONFIG["save"])) and s.get("resave"):
             raise SystemExit(f"{s['label']}: \"resave\" with library save {s.get('save', CONFIG['save'])!r}: the next "
                              "run replaces the save folder, so keep a save with `harness.py saves add` instead")
-        if s.get("jsdbg") and not (JSDBG / "jsdbg.py").exists():
-            raise SystemExit(f"{s['label']}: \"jsdbg\" needs the lldb logger, and there is no jsdbg.py in {JSDBG}")
+        if s.get("jsdbg") and not (JSDBG / "bp_logger.py").exists():
+            raise SystemExit(f"{s['label']}: \"jsdbg\" needs the lldb logger, and there is no bp_logger.py in {JSDBG}")
 
 
 def warm(homes, app=None):
@@ -595,7 +602,7 @@ def pick_driver(spec, h):
         raise SystemExit(f"{spec['label']}: \"driver\": \"sloperina\" needs sloperinaGZ in {sd}, remote control on and "
                          "its remote.py (a --plugin folder, or a clone at $SLOPERINA_REPO)")
     if not remote:
-        return drive_dbg
+        return drive_debug_server
     folder = sd / "sloperinaGZ/remote"
     folder.mkdir(exist_ok=True)
     (folder / "cmd.txt").unlink(missing_ok=True)       # a script nobody took (a run that was killed)

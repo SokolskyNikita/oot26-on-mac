@@ -14,15 +14,21 @@ LEVEL = 235
 THRESHOLD = 0.003
 
 
-def share(path):
-    a = np.asarray(Image.open(path).convert("RGB"))
-    h, w, _ = a.shape
+def hud_mask(h, w):
+    """True where the scene is: an h x w frame without the HUD corners and the title and status bars."""
     keep = np.ones((h, w), bool)
     keep[: int(0.05 * h)] = False; keep[int(0.96 * h):] = False          # title bar, status bar
     keep[: int(0.16 * h), : int(0.12 * w)] = False                          # hearts
     keep[: int(0.27 * h), int(0.86 * w):] = False                           # item
     keep[int(0.64 * h):, : int(0.24 * w)] = False                           # watches box
     keep[int(0.72 * h):, int(0.74 * w):] = False                            # minimap
+    return keep
+
+
+def share(path):
+    a = np.asarray(Image.open(path).convert("RGB"))
+    h, w, _ = a.shape
+    keep = hud_mask(h, w)
     white = (a >= LEVEL).all(axis=2) & keep
     return white.sum() / keep.sum()
 

@@ -9,7 +9,8 @@ One emulator runs at a time (lock.py), so there is at most one held game. While 
      "home": data root or null, "sd": the root's SD card folder, "plugin": folder with the plugin build's remote.py}
 
 Removing the file ends the hold (`harness.py release`, or Session.release()). If Lichii dies while held, a file of
-the same name with ".died" beside it says so at once, and the harness boots the game again when it retries.
+the same name with ".died" beside it says so at once, and the harness boots the game again when it retries. A file
+whose Lichii is no longer running (left by a harness that was killed) counts as no held game, and is removed.
 
     import session
     s = session.attach()            # the held game; raises SystemExit when none is held
@@ -19,6 +20,7 @@ the same name with ".died" beside it says so at once, and the harness boots the 
 
 Standard library only.
 """
+import importlib.util
 import json
 import os
 import re
@@ -44,21 +46,25 @@ def clear():
     FILE.unlink(missing_ok=True)
 
 
-def held():
-    return FILE.exists()
-
-
 def died(info):
     """The harness, when Lichii is gone while the game was held."""
     DIED.write_text(json.dumps(info) + "\n")
 
 
 def read():
-    """The session file's contents, or None when no game is held."""
+    """The session file's contents, or None when no game is held. A file whose Lichii is gone is stale: removed."""
     try:
-        return json.loads(FILE.read_text())
+        info = json.loads(FILE.read_text())
     except (OSError, ValueError):
         return None
+    pid = info.get("lichii_pid")
+    if pid:
+        sys.path.insert(0, str(HERE))
+        import lock
+        if pid not in lock.lichii_pids():
+            FILE.unlink(missing_ok=True)
+            return None
+    return info
 
 
 def wait(timeout_s, alive=lambda: True, newer_than=None):
@@ -80,17 +86,23 @@ def attach():
     return Session(info)
 
 
+_remotes = {}   # remote.py's folder -> the module loaded from it
+
+
 def find_remote(folders=()):
     """sloperinaGZ's host client, the module remote.py: from the first of `folders` that has it (the plugin build
     a game runs), else from a sloperina clone ($SLOPERINA_REPO/tools, default ~/projects2/sloperina). None when
-    there is none: it is not part of this repository."""
+    there is none: it is not part of this repository. Each folder's remote.py is loaded once, as its own module."""
     clone = Path(os.environ.get("SLOPERINA_REPO") or Path.home() / "projects2/sloperina").expanduser() / "tools"
     for d in [*folders, clone]:
-        if d and (Path(d) / "remote.py").exists():
-            if str(d) not in sys.path:
-                sys.path.insert(0, str(d))
-            import remote
-            return remote
+        f = Path(d) / "remote.py" if d else None
+        if f and f.exists():
+            key = str(f.resolve())
+            if key not in _remotes:
+                spec = importlib.util.spec_from_file_location(f"remote_{len(_remotes)}", f)
+                _remotes[key] = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(_remotes[key])
+            return _remotes[key]
     return None
 
 
@@ -103,7 +115,7 @@ class Session:
         self.sd = Path(info["sd"]) if info.get("sd") else None
         self.key = (info.get("run"), info.get("attempt"))
         sys.path.insert(0, str(HERE))
-        import dbg
+        import debug_server as dbg
         dbg.MAIN = self.main                           # ASLR: main moves every boot
         self.dbg = dbg
 
@@ -111,12 +123,6 @@ class Session:
         """False once the hold has ended or the game was booted again (another attempt)."""
         info = read()
         return bool(info) and (info.get("run"), info.get("attempt")) == self.key
-
-    def crashed(self):
-        try:
-            return json.loads(DIED.read_text())
-        except (OSError, ValueError):
-            return None
 
     def pos(self):
         """Link's position (x, y, z), from his object in memory."""
@@ -127,7 +133,7 @@ class Session:
 
     def remote(self):
         """sloperinaGZ's host client, remote.py (find_remote)."""
-        found = find_remote([self.info.get("plugin"), self.run])
+        found = find_remote([self.info.get("plugin")])
         if not found:
             raise SystemExit("no remote.py: set SLOPERINA_REPO to a sloperina clone, or hold a game with --plugin FOLDER")
         return found

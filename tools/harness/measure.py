@@ -10,9 +10,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(1, str(Path(__file__).resolve().parents[2] / "tools/speckcheck"))   # speckhunt, whitecount
-from dbg import call  # noqa: E402
+from debug_server import call  # noqa: E402
 from frameclock import count, hook, tmark, wait_frames  # noqa: E402
-from link import pos, steer_route  # noqa: E402
+from link_actor import pos, steer_route  # noqa: E402
 from roots import CONFIG, JSDBG  # noqa: E402
 from saves import is_default_save  # noqa: E402
 
@@ -59,8 +59,10 @@ def prune_cube_captures(check, rd):
 
 
 def clipped_pct(path):
-    """Share of near-white pixels (luma >= 245) in a screenshot, in %: blown-out frames (NaN/Inf through the HDR
-    bloom) score 10-45 %, normal Kokiri and Gerudo frames 0-5 %."""
+    """Share of near-white pixels (luma >= 245, whole frame) in a screenshot, in %: blown-out frames (NaN/Inf through
+    the HDR bloom) score 10-45 %, normal Kokiri and Gerudo frames 0-5 %. result.json's top-level "clipped_pct" (one
+    value per run-*.png) is this one; picture["clipped_pct"] is picture_score.picture_metrics' (R, G and B >= 235, outside
+    the HUD), which the corruption verdict uses."""
     try:
         from PIL import Image
         import numpy as np
@@ -142,48 +144,44 @@ def flicker_burst(rd, n=40, thrs=(15, 40)):
 def after_load(r):
     """Everything a run does once the save is loaded: settle, the spec's extras at the spawn, the timed phases
     (walk and stand, or the variants), the steps at the end of the walk, and the end picture's score."""
-    spec, rd, res, proc, alive, title, mark, h, app, server, cache, attempt, drive, jsdbg, mc_before = (
-        r.spec, r.rd, r.res, r.proc, r.alive, r.title, r.mark, r.h, r.app, r.server, r.cache, r.attempt, r.drive,
-        r.jsdbg, r.mc_before)
+    spec, rd, res, proc, alive, title, mark, drive = r.spec, r.rd, r.res, r.proc, r.alive, r.title, r.mark, r.drive
     actor, prof = r.actor, r.prof
-    cur = None
-    if server:
-        title("settling"); cur = LogCursor(); settle(res, cur, quiet_s=spec.get("settle_s", 3)); tmark(res, "settled")
-        if spec.get("jsdbg") == "arm":
-            (JSDBG / "jsdbg.cmd").write_text("arm\n"); res["jsdbg_armed"] = True
-            wait_frames(60, alive)
-        for k, sc in enumerate(spec.get("server_calls", [])):
-            # debug-server tools after settle (capture_bundle, trace_record, ...): results kept in result.json
-            title(f"server call {sc['method']}")
-            t1 = time.time()
-            try:
-                out = call(sc["method"], timeout=sc.get("timeout", 400), **sc.get("params", {}))
-            except Exception as e:
-                out = {"error": str(e)}
-            res.setdefault("server_calls", []).append({"method": sc["method"], "s": round(time.time() - t1, 1),
-                                                       "result": out})
-            cur.builds()
-        if spec.get("server_calls"):
-            # anything they set off (a JIT flush recompiles, a capture stalls) settles before measuring
-            title("settling again"); r2 = {}; settle(r2, cur, quiet_s=spec.get("settle_s", 3))
-            res["resettle_s"] = r2.get("settle_s")
-            wait_frames(120, alive)
-        if spec.get("capture"):
-            # Lichii's frame dump of the next frame at spawn: every pass with its shaders, targets, sampled
-            # textures and bound buffers (docs/nx2/debug-mcp.md, capture_frame)
-            title("frame capture")
-            res["capture"] = call("capture_frame", sampled=True, buffers=True, timeout_s=300, timeout=360)
-            cur.builds()
-        if spec.get("flicker"):
-            # at spawn, before the timed phases; sloperinaGZ's watch box covers the grass, so hide it (R + D-right)
-            title("flicker burst")
-            chord = [{"buttons": ["R", "Right"], "frames": 6}, {"frames": 20}]
-            drive.hotkey(chord)
-            res["flicker"] = flicker_burst(rd, n=spec["flicker"])
-            drive.hotkey(chord)
-            cur.builds()
-    else:
+    title("settling"); cur = LogCursor(); settle(res, cur, quiet_s=spec.get("settle_s", 3)); tmark(res, "settled")
+    if spec.get("jsdbg") == "arm":
+        # bp_logger.py takes jsdbg.cmd only at a breakpoint stop, and there is none before "arm": the interrupt file
+        # jsdbg.int is the one way in (one interrupt per boot, as tools/lldb/README.md says)
+        (JSDBG / "jsdbg.int").write_text("arm\n"); res["jsdbg_armed"] = True
+        wait_frames(60, alive)
+    for k, sc in enumerate(spec.get("server_calls", [])):
+        # debug-server tools after settle (capture_bundle, trace_record, ...): results kept in result.json
+        title(f"server call {sc['method']}")
+        t1 = time.time()
+        try:
+            out = call(sc["method"], timeout=sc.get("timeout", 400), **sc.get("params", {}))
+        except Exception as e:
+            out = {"error": str(e)}
+        res.setdefault("server_calls", []).append({"method": sc["method"], "s": round(time.time() - t1, 1),
+                                                   "result": out})
+        cur.builds()
+    if spec.get("server_calls"):
+        # anything they set off (a JIT flush recompiles, a capture stalls) settles before measuring
+        title("settling again"); r2 = {}; settle(r2, cur, quiet_s=spec.get("settle_s", 3))
+        res["resettle_s"] = r2.get("settle_s")
         wait_frames(120, alive)
+    if spec.get("capture"):
+        # Lichii's frame dump of the next frame at spawn: every pass with its shaders, targets, sampled
+        # textures and bound buffers (docs/nx2/debug-mcp.md, capture_frame)
+        title("frame capture")
+        res["capture"] = call("capture_frame", sampled=True, buffers=True, timeout_s=300, timeout=360)
+        cur.builds()
+    if spec.get("flicker"):
+        # at spawn, before the timed phases; sloperinaGZ's watch box covers the grass, so hide it (R + D-right)
+        title("flicker burst")
+        chord = [{"buttons": ["R", "Right"], "frames": 6}, {"frames": 20}]
+        drive.hotkey(chord)
+        res["flicker"] = flicker_burst(rd, n=spec["flicker"])
+        drive.hotkey(chord)
+        cur.builds()
     res["builds"] = {}; res["phases"] = []
     P = int(spec.get("phase_frames", 300))
     route = [dict(st, frames=max(1, round(st["frames"] * P / 600))) for st in ROUTE]
@@ -342,14 +340,14 @@ def after_load(r):
         import speckhunt
         speckhunt.at_end(spec["at_end"], rd, res, call, lambda n: wait_frames(n, alive), title,
                          pos=lambda: pos(actor))
-    # Every run: score its end picture for corruption (persist.picture_metrics). "on_corrupt" (a spec key, off
+    # Every run: score its end picture for corruption (picture_score.picture_metrics). "on_corrupt" (a spec key, off
     # unless set): steps (the same kinds as at_end) run only when it is corrupted, while the game is still up:
     # a GPU trace, a frame capture, whatever can be studied offline afterwards.
     try:
-        import persist
+        import picture_score
         shot = rd / ("run-end.png" if prof == "load" else "run-stand2.png")
         if shot.is_file():
-            res["picture"] = persist.picture_metrics(shot)
+            res["picture"] = picture_score.picture_metrics(shot)
             # "end_white_max" (a spec key, or config.json's for runs of the default save): a lower limit on
             # clipped-white pixels than picture_metrics' 15 %, for scenes known to have none (the canopy
             # shards of KNOWN-ISSUES KI-29 score 2.6-2.8 % where a clean Kokiri Forest scene scores 0.0).

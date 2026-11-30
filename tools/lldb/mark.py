@@ -1,4 +1,4 @@
-"""snap.py [--interrupt] TEXT [commands...]: send a mark (+ commands) to jsdbg and print the snapshot it logs.
+"""mark.py [--interrupt] TEXT [commands...]: send a mark (+ commands) to jsdbg and print the snapshot it logs.
 
 Default: jsdbg.cmd, taken at the next breakpoint stop (needs something firing: a slash or a fall in progress).
 --interrupt: jsdbg.int, forces an lldb interrupt (works when idle; interrupts have hung the guest before).

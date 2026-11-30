@@ -22,7 +22,7 @@
   one held game (session.py), by default on the play root with sloperinaGZ's remote control on:
     ./harness.py play [--save NAME] [--pad NAME|FILE]    # for a person: player 1 on a controller (default pro2)
     ./harness.py hold [--save NAME] [--title TEXT]       # for scripts: run it in the background, then `wait`
-    ./harness.py check [--plugin DIR] [CHECK ...]        # boot, run checks.py's checks, stop: pass or fail
+    ./harness.py check [--plugin DIR] [CHECK ...]        # boot, run plugin_checks.py's checks, stop: pass or fail
     ./harness.py each --boots N [--save NAME] -- CMD ... # CMD once per fresh boot, the game held while it runs
     ./harness.py each --spec SPEC.json -- CMD ...        # the same, one boot per spec entry (its cfg, env, save)
     ./harness.py wait | status | release                 # until a game is held | what is held | end the hold
@@ -102,7 +102,7 @@ def parser():
         return q
     held("play", "a game for a person to play, on a controller", 5400, pad="pro2")
     held("hold", "a game held for scripts", 1500)
-    ck = held("check", "boot, run checks.py's checks, stop", 1500)
+    ck = held("check", "boot, run plugin_checks.py's checks, stop", 1500)
     ck.add_argument("checks", nargs="*", metavar="CHECK")
     ea = held("each", "a command once per fresh boot", 1500)
     ea.add_argument("--boots", type=int, help="how many boots (not with --spec: one boot per entry there)")
@@ -181,7 +181,7 @@ def held_cmd(a, argv):
     """play, hold, check, each: one spec with a hold, and a client beside it that uses the held game."""
     import threading
     if a.cmd == "check":
-        import checks
+        import plugin_checks as checks
         unknown = [n for n in a.checks if n not in checks.BY_NAME]
         if unknown:
             raise SystemExit(f"no such check: {unknown}; there are {list(checks.BY_NAME)}")
@@ -216,7 +216,18 @@ def held_cmd(a, argv):
         common = {k: v for k, v in spec.items() if k not in ("label", "desc", "repeat")}
         specs = [{**common, **e, "profile": "load", "hold": True, "after_hold": "stop"} for e in entries]
     say(f"data root: {home or 'the real folders'}; app: {app or DEFAULT_APP}")
-    done, code = threading.Event(), [0]
+    done, code, cmd_proc = threading.Event(), [0], [None]
+
+    def stop_command(why):
+        """each: the command is still running when its game is gone; kill it (its whole process group)."""
+        p = cmd_proc[0]
+        if p and p.poll() is None:
+            say(f"{why}: killing {' '.join(command)[:60]} (pid {p.pid})")
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+            p.wait()
 
     def client():
         prev = None
@@ -237,14 +248,22 @@ def held_cmd(a, argv):
                     s.do("input off", "run", "wait until control max 1800", "wait 120", check=False, timeout=60)
                     shot = s.run / "check-end.png"
                     shot.write_bytes(__import__("base64").b64decode(s.call("screenshot", height=720)["png_base64"]))
-                    import persist
-                    picture = persist.picture_metrics(shot)
+                    import picture_score
+                    picture = picture_score.picture_metrics(shot)
                     say(f"end picture {shot}: {picture}")
                     code[0] = code[0] or int(bool(picture.get("corrupt")))
                     s.do("input off", "run", check=False)
                 else:
-                    rc = subprocess.call(command, env={**os.environ, "OOT26_BOOT": str(boot + 1),
-                                                           "OOT26_LABEL": str(s.info.get("label"))})
+                    cmd_proc[0] = p = subprocess.Popen(command, start_new_session=True, env={
+                        **os.environ, "OOT26_BOOT": str(boot + 1), "OOT26_LABEL": str(s.info.get("label"))})
+                    gone = None                        # when the hold ended while the command still ran
+                    while p.poll() is None:
+                        if not s.still_held():
+                            gone = gone or time.time()
+                            if time.time() - gone > 10:  # ten seconds to finish after its game is gone
+                                stop_command(f"boot {boot + 1}/{a.boots}: the hold ended")
+                        time.sleep(0.5)
+                    rc = p.returncode
                     say(f"boot {boot + 1}/{a.boots}: {' '.join(command)[:60]} exited {rc}")
                     code[0] = code[0] or rc
             except Exception as e:  # noqa: BLE001  (the game must be released whatever the client did)
@@ -253,8 +272,12 @@ def held_cmd(a, argv):
                 s.release()
 
     th = threading.Thread(target=client, daemon=True); th.start()
-    results = run_batch(specs, None)
-    done.set(); th.join(timeout=30)
+    try:
+        results = run_batch(specs, None)
+    finally:                                           # also when asked to stop: the command has its own session
+        done.set()
+        stop_command("the last game was stopped")
+        th.join(timeout=30)
     bad = [r["outcome"] for r in results if not r["outcome"].startswith("completed")]
     for r in results:
         if r.get("cold"):
@@ -314,7 +337,7 @@ def main(argv=None):
     a = parser().parse_args(argv)
     if a.cmd == "lock":
         return lock_cmd(a)
-    if a.cmd in ("wait", "status", "release", "do", "menu", "shot"):
+    if a.cmd in ("wait", "status", "release", "do"):
         return session_cmd(a)
     if a.cmd == "saves":
         if a.what == "list":

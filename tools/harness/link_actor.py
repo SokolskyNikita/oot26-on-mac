@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from dbg import call, kab  # noqa: E402
+from debug_server import call, kab  # noqa: E402
 
 
 def find_link():

@@ -5,7 +5,7 @@ valid. The owner renews the lease while it makes progress (the harness does so a
 whose lease has run out belongs to a holder that hung or forgot, and the next taker evicts it. The lease is a second
 line of defence against losing time to a dead holder, after the check for a dead owner pid.
 
-    lease: 30 minutes by default; 5 to 90 with --lock-minutes, a spec's "lock_minutes" or OOT26_LOCK_MINUTES
+    lease: 30 minutes by default; 5 to 90 with `lock run --minutes`, a spec's "lock_minutes" or OOT26_LOCK_MINUTES
 
 Whoever wants the emulator calls run_locked(): it waits while tools/harness/PAUSE exists (another session asked
 for the emulator), takes the lock, runs the command in its own process group and releases the lock. The command
@@ -76,7 +76,7 @@ def _stamp(owner, minutes):
 
 
 def expired(owner):
-    """True when the owner's lease has run out. A lock written before leases existed never expires this way."""
+    """True when the owner's lease has run out. An owner file without a lease never expires this way."""
     return bool(owner) and owner.get("expires_ts") is not None and time.time() > owner["expires_ts"]
 
 
@@ -127,7 +127,7 @@ def _evict(owner, why):
                       f"the next harness run restores it" if forced else " cleanly"))
 
 
-def take_lock(label, app, wait_s, minutes=None):
+def take_lock(label, wait_s, minutes=None):
     """Whoever creates LOCK owns the emulator, for `minutes` (see lease_minutes) unless it renews. Waits up to
     wait_s for the lock and for any Lichii this tool did not start to go away. It removes a lock whose owner is dead
     and evicts an owner whose lease has run out; it never touches a Lichii that holds no lock."""
@@ -159,7 +159,7 @@ def take_lock(label, app, wait_s, minutes=None):
                 why = (f"lock held by pid {owner['pid']} ({owner.get('label')}, since {owner.get('started')}, "
                        f"lease until {owner.get('expires', 'unset')})")
         else:
-            _write_owner(_stamp({"pid": os.getpid(), "label": label, "app": str(app),
+            _write_owner(_stamp({"pid": os.getpid(), "label": label,
                                  "started": dt.datetime.now().isoformat(timespec="seconds"),
                                  "lichii_pid": None, "child_pgid": None}, minutes))
             foreign = lichii_pids()
@@ -270,8 +270,19 @@ def run_locked(cmd, wait_s=WAIT_DEFAULT_S, minutes=None, label=None):
     """Run cmd (a list) holding the emulator lock; returns its exit code. The command runs in its own process
     group with OWNER_ENV set, so it may renew the lease and a taker can stop all of it."""
     wait_pause()
-    take_lock(label or "locked: " + " ".join(map(str, cmd))[:80], "", wait_s, minutes)
+    take_lock(label or "locked: " + " ".join(map(str, cmd))[:80], wait_s, minutes)
     proc = None
+
+    def kill_its_lichii():
+        # The command's Lichii runs in its own session, out of reach of its process group: a command that died
+        # without its own cleanup (killed, crashed) leaves it running, so stop the one it recorded.
+        owner = lock_owner()
+        pid = owner.get("lichii_pid") if owner and owner.get("pid") == os.getpid() else None
+        if pid and pid in lichii_pids():
+            try:
+                os.kill(pid, signal.SIGKILL); _log(f"killed the Lichii its command left running (pid {pid})")
+            except (ProcessLookupError, PermissionError):
+                pass
 
     def stop(*_):
         # Asked to stop (Ctrl-C, SIGTERM, or an eviction): pass it on so the command can kill its Lichii and put the
@@ -287,6 +298,7 @@ def run_locked(cmd, wait_s=WAIT_DEFAULT_S, minutes=None, label=None):
                     pass
             except (ProcessLookupError, PermissionError):   # already gone (an evictor signals the group too)
                 pass
+        kill_its_lichii()
         release_lock()
         sys.exit(143)
 
@@ -298,4 +310,5 @@ def run_locked(cmd, wait_s=WAIT_DEFAULT_S, minutes=None, label=None):
         update_lock(child_pgid=proc.pid)
         return proc.wait()
     finally:
+        kill_its_lichii()
         release_lock()

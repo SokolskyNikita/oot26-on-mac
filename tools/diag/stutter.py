@@ -190,7 +190,7 @@ def view_flushes(runs):
             print("  none")
 
 
-def view_segments(runs, phase, size):
+def view_segments(runs, phase, size, edges=rundir.DEFAULT_BANDS):
     for r in runs:
         res = r.res
         wc = r.walk_call
@@ -201,6 +201,9 @@ def view_segments(runs, phase, size):
             print(f"  no phase {phase}")
             continue
         d = r.phase_ms(phase)
+        if not d:
+            print(f"  no frames in phase {phase}")
+            continue
         ts = [t / 1e9 for t in r.phase_present_ns(phase)[1:]]          # each frame's present, uptime s
         s = sorted(d)
         q = lambda x, f: rundir.quantile(x, f)
@@ -215,12 +218,15 @@ def view_segments(runs, phase, size):
             ss = [(ms, j) for (x, ms, j) in st if tt[0] - seg[0] / 1e3 <= x <= tt[-1]]
             sseg = sorted(seg)
             print(f"  frames {i:4d}-{i + len(seg):4d}: p50 {q(sseg, .5):5.1f} p95 {q(sseg, .95):5.1f} "
-                  f"max {sseg[-1]:5.1f}  >=22: {sum(x >= 22 for x in seg):3d}  >=26: {sum(x >= 26 for x in seg):3d}  "
-                  f">=33: {sum(x >= 33 for x in seg):2d}  traced {len(ss)} (JIT in them {sum(j for _, j in ss):.0f} "
+                  f"max {sseg[-1]:5.1f}  "
+                  + "  ".join(f">={lo:g}: {sum(x >= lo for x in seg):3d}" for lo, _ in rundir.band_ranges(edges)[2:]) +
+                  f"  traced {len(ss)} (JIT in them {sum(j for _, j in ss):.0f} "
                   f"of {sum(ms for ms, _ in ss):.0f} ms)")
         for p in r.phase_names():
             if p != phase:
                 x = sorted(r.phase_ms(p))
+                if not x:
+                    continue
                 print(f"  {p:8s}: n={len(x)} p50 {q(x, .5):.1f} p95 {q(x, .95):.1f} max {x[-1]:.1f}")
         steps = [(r.step_log_time(k), k) for k in ("settled", "walk", "stand2", "end") if r.step_log_time(k) is not None]
         steps.sort()
@@ -340,7 +346,7 @@ def main():
     if view in ("flushes", "all"):
         view_flushes(runs)
     if view in ("segments", "all"):
-        view_segments(runs, a.phase, a.segment)
+        view_segments(runs, a.phase, a.segment, rundir.parse_bands(a.bands))
     if view == "split":
         view_split(runs, a.phase)
     if view in ("totals", "all"):

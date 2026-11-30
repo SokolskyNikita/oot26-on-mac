@@ -1,4 +1,5 @@
-// Checks that MTLSetShaderCachePath moves Metal's shader, module and gpuarchiver caches. Usage: pathtest DIR
+// Checks that MTLSetShaderCachePath moves Metal's shader, module and gpuarchiver caches. Usage: pathtest DIR [ARCHIVE.bin]
+// With ARCHIVE.bin it also compiles one pipeline and writes a binary archive there.
 import Metal
 import Foundation
 typealias SetF = @convention(c) (NSString) -> Void

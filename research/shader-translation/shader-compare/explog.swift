@@ -43,7 +43,7 @@ for c in 0..<8 {
     print(String(format: "%-20@ n=%d exact %.2f%%  <=1ulp %.2f%%  <=2 %.2f%%  <=3 %.2f%%  worse %d  worst %.2f ulp at x=%g  | bit-same as precise:: %.2f%%  | CPU libm float exact %.2f%%",
         names[c] as NSString, n, 100*Double(h[0])/Double(n), 100*Double(h[0]+h[1])/Double(n), 100*Double(h[0]+h[1]+h[2])/Double(n), 100*Double(h[0]+h[1]+h[2]+h[3])/Double(n), h[4]+h[5], worst, wx, 100*Double(same)/Double(n), 100*Double(cpuExact)/Double(n)))
 }
-var pe = 0, pl = 0, ie = 0, ic = 0
+var pl = 0, ie = 0, ic = 0
 for k in 0..<64 { if O[k*8+4] == Float(k - 32) { pl += 1 } }
 for i in 0..<N where i % 4 == 3 && i >= 64 { ic += 1; if O[i*8+0] == Float(Foundation.exp2(Double(A[i]))) { ie += 1 } }
-print("precise::log2(2^k) exact: \(pl)/64   precise::exp2(integer) exact: \(ie)/\(ic)"); _ = pe
+print("precise::log2(2^k) exact: \(pl)/64   precise::exp2(integer) exact: \(ie)/\(ic)")

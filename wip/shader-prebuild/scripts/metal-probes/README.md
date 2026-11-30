@@ -29,5 +29,5 @@ DYLD_INSERT_LIBRARIES=./oslogtap.dylib MTL_LOG_COMPILE_STATS=2 ./mcdiag --seed 1
   `com.apple.gpuarchiver` writes (which the cache path does not move) stay out of shared folders:
   `clang -fobjc-arc -O1 cache_size_probe.m -framework Foundation -framework Metal -o probe`, then put `probe` in
   `probe.app/Contents/MacOS/` with `cache_size_probe.Info.plist` as `probe.app/Contents/Info.plist`.
-- `scan_metal_strings.py`: loads Metal in Python (no device) and prints the C strings of Metal and
-  `libCoreFSCache`; this is where the `FS_CACHE_*` names came from.
+- `scan_metal_strings.py REGEX`: loads Metal in Python (no device) and prints the C strings of every loaded image whose
+  path matches `REGEX`, such as `'Metal|CoreFSCache'`; this is where the `FS_CACHE_*` names came from.

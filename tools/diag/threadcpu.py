@@ -11,7 +11,6 @@ import time
 from collections import defaultdict
 
 libproc = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
-libc = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
 PROC_PIDLISTTHREADS, PROC_PIDTHREADINFO = 6, 5
 
 
@@ -20,10 +19,6 @@ class ThreadInfo(ctypes.Structure):
                 ("policy", ctypes.c_int32), ("run_state", ctypes.c_int32), ("flags", ctypes.c_int32),
                 ("sleep_time", ctypes.c_int32), ("curpri", ctypes.c_int32), ("priority", ctypes.c_int32),
                 ("maxpriority", ctypes.c_int32), ("name", ctypes.c_char * 64)]
-
-
-class Timebase(ctypes.Structure):
-    _fields_ = [("numer", ctypes.c_uint32), ("denom", ctypes.c_uint32)]
 
 
 def snapshot(pid):
@@ -42,7 +37,6 @@ def main():
     pid, seconds = int(sys.argv[1]), float(sys.argv[2])
     if "--wait-s" in sys.argv:
         time.sleep(float(sys.argv[sys.argv.index("--wait-s") + 1]))
-    tb = Timebase(); libc.mach_timebase_info(ctypes.byref(tb))
     a = snapshot(pid); t0 = time.time()
     time.sleep(seconds)
     b = snapshot(pid); wall = time.time() - t0
@@ -52,12 +46,12 @@ def main():
     total = 0.0
     for h, (u1, s1, name, pri) in b.items():
         u0, s0 = a.get(h, (0, 0, "", 0))[:2]
-        # the times are nanoseconds on this macOS; if not, the timebase converts mach units
+        # nanoseconds: the kernel fills them from thread_basic_info's seconds and microseconds
         du, ds = (u1 - u0) / 1e6, (s1 - s0) / 1e6
         key = re.sub(r"[\s:#_-]*\d+$", "", name) or "(unnamed)"
         g = groups[key]; g[0] += du; g[1] += ds; g[2] += 1
         total += du + ds
-    print(f"pid {pid}: {len(b)} threads, window {wall:.1f} s, timebase {tb.numer}/{tb.denom}; "
+    print(f"pid {pid}: {len(b)} threads, window {wall:.1f} s; "
           f"all threads {total / wall:.0f} ms of CPU per second ({total / wall / 1000:.2f} cores)")
     print(f"{'thread name':40s} {'threads':>7s} {'ms/s':>8s} {'user':>7s} {'system':>7s}")
     for key, (u, s, n) in sorted(groups.items(), key=lambda kv: -(kv[1][0] + kv[1][1])):

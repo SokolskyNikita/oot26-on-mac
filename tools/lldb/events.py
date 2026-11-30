@@ -1,4 +1,4 @@
-"""ev.py [MARKTEXT | --since SECONDS] [--no-frames]: print logged events, one compact line each.
+"""events.py [MARKTEXT | --since SECONDS] [--no-frames]: print logged events, one compact line each.
 
 MARKTEXT: events after the last MARK containing it.  --since N: events of the last N seconds (wall clock).
 """

@@ -1,4 +1,4 @@
-"""The frame hook (hook.m): one timestamp per presented frame, window screenshots and the window title."""
+"""The frame hook (frame_hook.m): one timestamp per presented frame, window screenshots and the window title."""
 import socket
 import subprocess
 import sys
@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from roots import HERE  # noqa: E402
 
 
-HOOK_SRC, HOOK = HERE / "hook.m", HERE / "build/libverifyhook.dylib"   # the frame hook (hook.m says what it does)
+HOOK_SRC, HOOK = HERE / "frame_hook.m", HERE / "build/libverifyhook.dylib"   # the frame hook (frame_hook.m says what it does)
 HOOK_PORT = 26799
 
 
