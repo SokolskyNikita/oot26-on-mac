@@ -100,7 +100,10 @@ def list_cursor(scr):
     return struct.unpack("<i", bytes.fromhex(call("read_memory", address=hex(scr[LIST] + CURSOR_OFF), size=4)["hex"]))[0]
 
 
-def navigate_menus(drive, rd, res, save_index, spawn, limit_s=150):
+LOAD_MAX_S = 150   # the menus and the load, from the title screen to Link in the game (spec key load_max_s)
+
+
+def navigate_menus(drive, rd, res, save_index, spawn, limit_s=LOAD_MAX_S):
     """Title -> Load list -> entry save_index -> in game at spawn, decided from the game's own UI state in memory
     and Link's object, never from the picture."""
     press = lambda b: drive.seq([{"buttons": [b], "frames": 4}, {"frames": 8}])
@@ -251,6 +254,32 @@ def boot(r):
         raise ProfileDone()
 
 
+def start_boot_script(r):
+    """With "boot_script": a sloperinaGZ remote-control script sent once the title screen is up, before the load
+    menus, so that its lines count game frames from before the save loads (`wait until control`, then `pause`,
+    stops the game on the first frame Link can move). The menus must then go through the debug server ("driver":
+    "dbg"), which leaves the script file to it. Its answers go in result.json under "boot_script"."""
+    import threading
+    spec, res = r.spec, r.res
+    if r.drive is not drive_debug_server:               # runplan.check refuses the spec; this is the last guard
+        raise RuntimeError('boot_script needs "driver": "dbg" (the menus then do not use the script file)')
+    remote = session.find_remote([spec.get("plugin")])
+    sd = r.h.dirs["data"] / "sdmc"
+    if not remote or not (sd / "sloperinaGZ").is_dir():
+        raise RuntimeError(f"boot_script needs sloperinaGZ in {sd} and its remote.py")
+    res["boot_script"] = {"lines": list(spec["boot_script"])}
+
+    def go():
+        try:
+            results, ended = remote.send(sd, list(spec["boot_script"]), spec.get("load_max_s", LOAD_MAX_S) + 60,
+                                         show=lambda s: None)
+            res["boot_script"].update(ended=ended, results=[t for _, t in results])
+        except Exception as e:                  # reported by load() after the menus
+            res["boot_script"]["error"] = repr(e)
+    t = threading.Thread(target=go, daemon=True); t.start()
+    return t
+
+
 def load(r):
     """The menus and the save: Link stands in the game when this returns (r.actor)."""
     spec, rd, res, title, drive = r.spec, r.rd, r.res, r.title, r.drive
@@ -269,7 +298,12 @@ def load(r):
     # seconds less per run. Restored before anything is measured.
     if "speed_limit_off" not in res:
         res["speed_limit_off"] = call("speed_limit", on=False)
-    r.actor = actor = navigate_menus(drive, rd, res, idx, spawn)
+    script = start_boot_script(r) if spec.get("boot_script") else None
+    r.actor = actor = navigate_menus(drive, rd, res, idx, spawn, limit_s=spec.get("load_max_s", LOAD_MAX_S))
+    if script:
+        script.join(spec.get("load_max_s", LOAD_MAX_S))
+        if script.is_alive() or not res["boot_script"].get("ended"):
+            raise RuntimeError(f"boot_script did not end after the load: {res['boot_script']}")
     call("speed_limit", on=True)
     res["spawn_pos"] = pos(actor)
     if spec.get("resave"):

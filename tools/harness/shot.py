@@ -19,6 +19,7 @@ What it does, and why each step:
 """
 import argparse
 import base64
+import re
 import sys
 import time
 from pathlib import Path
@@ -115,8 +116,18 @@ def main(argv=None):
     age = age_now(s)
     if now.get("map") != spot["map"] or (args.age and args.age != age):
         want = args.age or age or "child"
-        run(s, [f"set warps/override age = {want}", f"do {spot['warp']}", "wait 120"], timeout=30)
-        settle(s, spot["map"])
+        # The warp needs the age set in the practice tool's "override age"; left set, it would force that age on
+        # every later menu warp of this held game, so it is put back as it was.
+        answer = run(s, ["get warps/override age"], timeout=20)[-1]          # "... = 0 (disabled)"
+        before = re.search(r"\(([^)]+)\)\s*$", answer)
+        if not before:
+            raise SystemExit(f"shot: can't read warps/override age from {answer!r}")
+        before = before.group(1)
+        try:
+            run(s, [f"set warps/override age = {want}", f"do {spot['warp']}", "wait 120"], timeout=30)
+            settle(s, spot["map"])
+        finally:
+            run(s, [f"set warps/override age = {before}"], timeout=20)
     x, y, z, facing = spot["at"]
     lines = [f"place {x} {y} {z} {facing}", "wait 30", "input ZL for 10", "wait 80"]
     if not args.no_face:

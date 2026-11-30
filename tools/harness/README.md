@@ -264,6 +264,8 @@ Profiles `load` and `measure`:
 | Key | Default | What it does |
 | --- | --- | --- |
 | `save` | `config.json`'s (`kokiri-forest`) | A save of the library, or a map name ("The save") |
+| `boot_script` | none | sloperinaGZ remote-control lines sent once the title screen is up, before the load menus, so they count game frames from before the save loads: `["wait until map KokiriForest_Child", "wait until control", "pause"]` stops the game on the first frame Link can move after the load. Needs `"driver": "dbg"`, remote control on and profile `load`; the run fails if the script has not ended when the load has. Its answers are in `result.json` under `boot_script` |
+| `load_max_s` | 150 | Seconds the menus and the load may take, from the title screen to Link in the game, before the run is called stuck; `--load-max-s` on `play`, `hold`, `check` and `each`. Single core (`"cfg": {"use_multi_core": false}`) needs more and is not dependable: with 600 s, 2 of 2 boots driven through the debug server never left the loading screen, and 2 of 6 driven through sloperinaGZ failed in the menus |
 | `expect_spawn` | the library save's, else `config.json`'s | Where Link must stand after the load, `[x, y, z]`; `null` skips the check |
 | `save_index` | `null` | A Load-list position (0 = newest) instead of a map name, for saves not in the library |
 | `resave` | `false` | Save again right after the load, for a save that is not in the library ("The save") |
@@ -450,7 +452,7 @@ boot, load a save and hold the game, each under the emulator lock, and stop Lich
 | `./harness.py play [--save NAME] [--pad NAME\|FILE]` | A person. Player 1 is bound to a controller (`pads/NAME.json` or a JSON file, default `pro2`: a Switch 2 Pro Controller over USB); the hold lasts up to 90 minutes |
 | `./harness.py hold [--save NAME] [--title TEXT]` | Scripts. Run it in the background, then `./harness.py wait` returns once the game is held |
 | `./harness.py check [--plugin DIR] [CHECK …]` | A sloperinaGZ build: boots, runs `plugin_checks.py`'s checks (all the standard ones, or those named), scores an end picture, stops. Exit 0 on pass |
-| `./harness.py each --boots N -- CMD …` | An experiment repeated on fresh boots: `CMD` runs once per boot with the game held (`OOT26_BOOT` is the boot's number, `OOT26_LABEL` the run's label) and the game is rebooted after it exits; a `CMD` still running 10 s after its game's hold ended (`--max-s`, or Lichii gone) is killed, with its process group, and the harness says so. `--spec SPEC.json` in place of `--boots`: one boot per entry of a spec file, each with its own `cfg`, `env`, `save`, `app` and `home` |
+| `./harness.py each --boots N -- CMD …` | An experiment repeated on fresh boots: `CMD` runs once per boot with the game held (`OOT26_BOOT` is the boot's number, `OOT26_LABEL` the run's label) and the game is rebooted after it exits; a `CMD` still running 10 s after its game's hold ended (`--max-s`, or Lichii gone) is killed, with its process group, and the harness says so. `--spec SPEC.json` in place of `--boots`: one boot per entry of a spec file, each with its own `cfg`, `env`, `save`, `app` and `home`. An entry with its own `home` is booted as `--root` that folder would be: the pinned app unless the entry names one, and `--plugin` installed in that folder too |
 
 All four take `--root gold` (the real folders and the pinned app), `--root play` (the default) or a data root's
 path; `--app APP` for another Lichii build on its own root; `--plugin DIR` to install a sloperinaGZ build first
@@ -461,7 +463,8 @@ longest hold (`play` 5,400 s, the others 1,500 s); `--lock-wait S`, how long to 
 The play root is `~/.local/share/oot26-play/home` (`$OOT26_PLAY_HOME` names another): a private data root made
 from the real folders the first time, booted with the test app `play` (the pinned app under its own bundle id, so
 the root's shaders fill their own Metal cache). Every held game on it starts from the real save folder's
-`account.sav` and `option.sav` and has sloperinaGZ's remote control on for the run.
+`account.sav` and `option.sav`, with the sloperinaGZ build of the real folders unless the command names one with
+`--plugin` (a test build does not stay for the next command), and has remote control on for the run.
 
 Clients of the held game, from any folder and without the lock:
 
@@ -470,7 +473,7 @@ Clients of the held game, from any folder and without the lock:
 | `./harness.py status` | The session file, the UI state (which of the game's UI screens are open, and the scene) and the lock; exit 1 when no game is held |
 | `./harness.py wait [--timeout S]` | Returns when a game is held |
 | `./harness.py do LINE …` | Sends a sloperinaGZ remote-control script and prints each line's result; exit 1 if a line failed |
-| `./harness.py menu …`, `./harness.py shot …` | `menu.py` (the practice tool's menu with real presses) and `shot.py` (Link at a named spot, photographed) |
+| `./harness.py menu …`, `./harness.py shot …` | `menu.py` (the practice tool's menu with real presses) and `shot.py` (Link at a named spot, photographed; it warps him there and leaves him there) |
 | `./harness.py release` | Ends the hold; the harness then stops Lichii |
 
 In Python, `session.attach()` gives the same game: `.pos()` (Link's position from memory), `.call(method, …)` (the
@@ -564,6 +567,11 @@ corrupt); its frame times are in line with the others.
 A held game sets `remote_control=1` for its run whatever the owner's file says (the spec key `tool`). Remote
 scripts are answered from the game's first frames, before a save is loaded: on the play root a script sent during
 boot got its `status` back at game frame 11, with no map and the game not yet held.
+
+The plugin runs one script at a time and has no cancel. When `harness.py do` gives up on the PC side ("the script
+did not end"), the plugin goes on running that script, and every later `do` waits behind it until its last line
+is over; a `wait until …` that never comes true takes its `max` (1,800 frames by default) each. Give such lines a
+short `max`, and keep scripts whose waits may fail short.
 
 For each run the harness switches off the tool's binds that collide with buttons it presses, and puts the tool's
 `settings.ini` back afterwards (the owner's file is kept beside it as `settings.ini.harness-saved` during the run).

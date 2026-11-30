@@ -286,7 +286,8 @@ def say(text):
 
 def prepare_play(plugin):
     """With the emulator lock held: the play root (made from the real folders the first time), its saves refreshed
-    from the real ones, the plugin build installed when one is named, and the app it boots. Returns that app."""
+    from the real ones, its plugin (the build named, else the one installed in the real folders, so that a test
+    build never outlives the command that named it), and the app it boots. Returns that app."""
     if not PLAY_HOME.exists():
         say(f"making the play root {PLAY_HOME}")
         make_home(PLAY_HOME, with_shader_cache=True)
@@ -301,8 +302,13 @@ def prepare_play(plugin):
     real, private = Home().save_dir(), h.save_dir()
     shutil.rmtree(private, ignore_errors=True)         # account.sav, option.sav; the run then puts its save in
     shutil.copytree(real, private, copy_function=shutil.copy2)
+    installed = Home().dirs["data"] / TOOL_DIR
     if plugin:
         install_plugin(h, plugin)
+    elif not (installed / "subsdk9").exists():
+        raise SystemExit(f"no sloperinaGZ in the real folders ({installed}) to put in the play root")
+    elif not same_plugin(installed, tool):
+        install_plugin(h, installed, "the installed one, put back")
     remote = tool_settings(h).parent / "remote"
     shutil.rmtree(remote, ignore_errors=True); remote.mkdir()
     import apps
@@ -312,7 +318,13 @@ def prepare_play(plugin):
     return app
 
 
-def install_plugin(h, plugin):
+def same_plugin(a, b):
+    """Two plugin folders hold the same build: the same subsdk9 and the same .ips files."""
+    files = lambda d: {f.name: f.read_bytes() for f in [d / "subsdk9", *d.glob("*.ips")] if f.exists()}
+    return files(a) == files(b)
+
+
+def install_plugin(h, plugin, what=None):
     tool = h.dirs["data"] / TOOL_DIR
     if not (plugin / "subsdk9").exists():
         raise SystemExit(f"--plugin {plugin}: no subsdk9 in it")
@@ -322,7 +334,7 @@ def install_plugin(h, plugin):
     for ips in plugin.glob("*.ips"):
         shutil.copy2(ips, tool / ips.name)
     note = plugin / "subsdk9.txt"
-    say("plugin: " + (note.read_text().splitlines()[0] if note.exists() else str(plugin / "subsdk9")))
+    say("plugin: " + (what or (note.read_text().splitlines()[0] if note.exists() else str(plugin / "subsdk9"))))
 
 
 def snapshot_plugin(plugin):

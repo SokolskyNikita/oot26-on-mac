@@ -98,6 +98,8 @@ def parser():
         q.add_argument("--plugin", type=Path, metavar="DIR", help="install this sloperinaGZ build first (not on gold)")
         q.add_argument("--pad", default=pad, metavar="NAME|FILE", help="bind player 1 to a controller (pads/NAME.json)")
         q.add_argument("--max-s", type=int, default=max_s, help=f"longest hold in seconds (default {max_s})")
+        q.add_argument("--load-max-s", type=int, metavar="S", help="longest the menus and the load may take before "
+                       "the run is called stuck (default 150; a slow setting such as single core needs more)")
         q.add_argument("--lock-wait", type=int, default=lock.WAIT_DEFAULT_S, metavar="S")
         q.add_argument("--front", action="store_true", default=name == "play",
                        help="let Lichii come to the front and take the keyboard (default for play only)")
@@ -154,6 +156,35 @@ def under_lock(argv, wait_s, label, minutes=None):
 BOOT_MAX_S = 4500
 
 
+def has_plugin(home):
+    return (Home(home).dirs["data"] / "sdmc/sloperinaGZ").is_dir()
+
+
+def entry_specs(common, entries, plugin):
+    """each --spec: one boot per entry, its own settings over the command's. An entry that names its own data root
+    is booted as `--root THAT` would be: the pinned app unless the entry names one, the --plugin build installed
+    in that root, remote control on when that root has the plugin."""
+    out, installed = [], set()
+    for e in entries:
+        s = {**common, **e, "profile": "load", "hold": True, "after_hold": "stop"}
+        own = Path(e["home"]).expanduser().resolve() if e.get("home") else None
+        if own and str(own) != common.get("home"):
+            s["home"] = str(own)
+            for k in ("app", "tool"):                  # the command's were worked out for its own root
+                if k not in e:
+                    s.pop(k, None)
+            if plugin and own not in installed:
+                install_plugin(Home(own), plugin)
+                installed.add(own)
+            if "tool" not in e and has_plugin(own):
+                s["tool"] = {"remote_control": 1}
+        elif e.get("home") is None and "home" in e:
+            raise SystemExit(f"each --spec: entry {e.get('label')!r} names no data root (\"home\": null); "
+                             "the real folders are --root gold")
+        out.append(s)
+    return out
+
+
 def held_spec(a, app, home):
     """The one run of play / hold / check / each: boot, load, hold until released, stop. Nothing is measured."""
     what = {"play": "played by hand", "hold": "held for scripts", "each": f"{getattr(a, 'boots', 1)} boots of: "
@@ -169,9 +200,11 @@ def held_spec(a, app, home):
         s["app"] = str(app)
     if a.save:
         s["save"] = a.save
+    if a.load_max_s:
+        s["load_max_s"] = a.load_max_s
     if a.plugin:
         s["plugin"] = str(a.plugin.resolve())
-    if (Home(home).dirs["data"] / "sdmc/sloperinaGZ").is_dir():
+    if has_plugin(home):
         s["tool"] = {"remote_control": 1}              # scripts reach the game; the owner's settings come back after
     if a.pad:                                          # a hand on the stick can walk Link off the spawn point first
         pad = pad_file(a.pad)
@@ -218,8 +251,9 @@ def held_cmd(a, argv):
     specs = [spec]
     if a.cmd == "each" and a.spec:                     # one boot per entry: its own settings over the common ones
         common = {k: v for k, v in spec.items() if k not in ("label", "desc", "repeat")}
-        specs = [{**common, **e, "profile": "load", "hold": True, "after_hold": "stop"} for e in entries]
-    say(f"data root: {home or 'the real folders'}; app: {app or DEFAULT_APP}")
+        specs = entry_specs(common, entries, a.plugin)
+    for where, its_app in dict.fromkeys((s.get("home"), s.get("app")) for s in specs):
+        say(f"data root: {where or 'the real folders'}; app: {its_app or DEFAULT_APP}")
     done, code, cmd_proc = threading.Event(), [0], [None]
 
     def stop_command(why):

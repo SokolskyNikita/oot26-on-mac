@@ -44,6 +44,22 @@ class Plan(unittest.TestCase):
         st = steps({"label": "x", "save": "gerudo-valley", "cube_check": 4})   # its own always applies
         self.assertIn("cube check: 4 frame captures", st)
 
+    def test_boot_script_and_load_limit(self):
+        ok = {"label": "x", "profile": "load", "driver": "dbg", "load_max_s": 400,
+              "boot_script": ["wait until control", "pause"]}
+        self.assertEqual(rp.check(ok), [])
+        st = steps(ok)
+        self.assertLess(st.index("send a remote-control script at the title screen (2 lines)"),
+                        st.index("load save kokiri-forest (at most 400 s)"))
+        bad = lambda **k: " ".join(rp.check({**ok, **k}))
+        self.assertIn('needs "driver": "dbg"', bad(driver="sloperina"))
+        self.assertIn('needs "driver": "dbg"', " ".join(rp.check({k: v for k, v in ok.items() if k != "driver"})))
+        self.assertIn("switches off", bad(tool={"remote_control": 0}))
+        self.assertIn('profile "load"', bad(profile="measure"))
+        self.assertIn("not a list", bad(boot_script="pause"))
+        self.assertIn("load_max_s", bad(load_max_s="long"))
+        self.assertIn("no step in profile 'boot'", " ".join(rp.check({"label": "x", "profile": "boot", "load_max_s": 9})))
+
     def test_boot_profile(self):
         self.assertEqual(steps({"label": "x", "profile": "boot"}), ["boot to the title screen", "stop"])
         self.assertEqual(steps({"label": "x", "profile": "boot", "cold_metal_cache": True})[0],

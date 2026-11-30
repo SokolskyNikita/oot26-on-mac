@@ -19,9 +19,9 @@ PROFILES = ("measure", "load", "boot")
 # Every key a spec entry may carry.
 EVERY_RUN = {"label", "desc", "profile", "app", "args", "cfg", "env", "home", "server", "repeat", "build_wait",
              "lock_minutes", "cold_metal_cache", "tool", "driver", "front"}
-AFTER_LOAD = {"save", "expect_spawn", "save_index", "resave", "settle_s", "jsdbg", "server_calls", "capture",
-              "flicker", "hold", "plugin", "hold_max_s", "after_hold", "end_white_max", "cube_check",
-              "keep_cube_captures", "on_corrupt"}
+AFTER_LOAD = {"save", "load_max_s", "boot_script", "expect_spawn", "save_index", "resave", "settle_s", "jsdbg",
+              "server_calls", "capture", "flicker", "hold", "plugin", "hold_max_s", "after_hold", "end_white_max",
+              "cube_check", "keep_cube_captures", "on_corrupt"}
 MEASURED = {"phase_frames", "stand_frames", "stand_first", "walk", "walk_shots", "bounce_chunk", "bounce_min_m",
             "leash_m", "turn_frames", "poll_hz", "variants", "at_end", "waypoints", "waypoint_start",
             "waypoint_radius_m", "waypoint_frames"}
@@ -49,6 +49,19 @@ def check(spec):
             out.append(f"unknown key {k!r}" + (f" (did you mean {near[0]!r}?)" if near else ""))
         elif k not in ALLOWED[p]:
             out.append(f"key {k!r} has no step in profile {p!r}")
+    if spec.get("boot_script"):                       # found here, not after a boot has been spent on it
+        lines = spec["boot_script"]
+        if not isinstance(lines, list) or not all(isinstance(x, str) for x in lines):
+            out.append("boot_script is not a list of remote-control lines")
+        if spec.get("driver") != "dbg":
+            out.append('boot_script needs "driver": "dbg" (the menus then leave the script file to it)')
+        if str((spec.get("tool") or {}).get("remote_control", 1)) == "0":
+            out.append("boot_script needs remote control, which the spec's \"tool\" switches off")
+        if p == "measure":
+            out.append('boot_script is for profile "load": a measured run cannot start from a game the script '
+                       "paused or moved")
+    if "load_max_s" in spec and not (isinstance(spec["load_max_s"], (int, float)) and spec["load_max_s"] > 0):
+        out.append("load_max_s is not a number of seconds")
     return out
 
 
@@ -84,7 +97,9 @@ def plan(spec, config):
         add("drive through sloperinaGZ when the data root has it, else the debug server", "default")
     save, ssrc = pick("save")
     default_save = save == config.get("save")
-    add(f"load save {save}", ssrc)
+    if spec.get("boot_script"):
+        add(f"send a remote-control script at the title screen ({len(spec['boot_script'])} lines)", "spec")
+    add(f"load save {save}" + (f" (at most {spec['load_max_s']} s)" if "load_max_s" in spec else ""), ssrc)
     if spec.get("resave"):
         add("save again", "spec")
     if spec.get("hold"):
