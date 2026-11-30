@@ -1,0 +1,77 @@
+[
+ {
+  "label": "sc-1",
+  "desc": "Repeatability: 500-frame walk, aligned start, RNG poke, single core (boot 1 of 3)",
+  "profile": "load",
+  "home": "local/home",
+  "cfg": {
+   "use_multi_core": false
+  },
+  "hold": true,
+  "hold_max_s": 1200,
+  "after_hold": "stop"
+ },
+ {
+  "label": "scsync-1",
+  "desc": "Repeatability: 500-frame walk, aligned start, RNG poke, single core, synchronous GPU (boot 1 of 3)",
+  "profile": "load",
+  "home": "local/home",
+  "cfg": {
+   "use_multi_core": false,
+   "use_asynchronous_gpu_emulation": false
+  },
+  "hold": true,
+  "hold_max_s": 1200,
+  "after_hold": "stop"
+ },
+ {
+  "label": "sc-2",
+  "desc": "Repeatability: 500-frame walk, aligned start, RNG poke, single core (boot 2 of 3)",
+  "profile": "load",
+  "home": "local/home",
+  "cfg": {
+   "use_multi_core": false
+  },
+  "hold": true,
+  "hold_max_s": 1200,
+  "after_hold": "stop"
+ },
+ {
+  "label": "scsync-2",
+  "desc": "Repeatability: 500-frame walk, aligned start, RNG poke, single core, synchronous GPU (boot 2 of 3)",
+  "profile": "load",
+  "home": "local/home",
+  "cfg": {
+   "use_multi_core": false,
+   "use_asynchronous_gpu_emulation": false
+  },
+  "hold": true,
+  "hold_max_s": 1200,
+  "after_hold": "stop"
+ },
+ {
+  "label": "sc-3",
+  "desc": "Repeatability: 500-frame walk, aligned start, RNG poke, single core (boot 3 of 3)",
+  "profile": "load",
+  "home": "local/home",
+  "cfg": {
+   "use_multi_core": false
+  },
+  "hold": true,
+  "hold_max_s": 1200,
+  "after_hold": "stop"
+ },
+ {
+  "label": "scsync-3",
+  "desc": "Repeatability: 500-frame walk, aligned start, RNG poke, single core, synchronous GPU (boot 3 of 3)",
+  "profile": "load",
+  "home": "local/home",
+  "cfg": {
+   "use_multi_core": false,
+   "use_asynchronous_gpu_emulation": false
+  },
+  "hold": true,
+  "hold_max_s": 1200,
+  "after_hold": "stop"
+ }
+]

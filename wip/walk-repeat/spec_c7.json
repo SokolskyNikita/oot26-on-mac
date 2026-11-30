@@ -1,0 +1,86 @@
+[
+ {
+  "label": "seedw-1",
+  "desc": "Repeatability: 500-frame walk from the load, exact trace, rng_seed 12345 (fixed address layout), boot 1 of 4",
+  "profile": "load",
+  "home": "local/home",
+  "driver": "dbg",
+  "boot_script": [
+   "wait until map KokiriForest_Child",
+   "wait until control",
+   "pause",
+   "status"
+  ],
+  "hold": true,
+  "hold_max_s": 1200,
+  "after_hold": "stop",
+  "load_max_s": 400,
+  "cfg": {
+   "rng_seed_enabled": true,
+   "rng_seed": 12345
+  }
+ },
+ {
+  "label": "seedw-2",
+  "desc": "Repeatability: 500-frame walk from the load, exact trace, rng_seed 12345 (fixed address layout), boot 2 of 4",
+  "profile": "load",
+  "home": "local/home",
+  "driver": "dbg",
+  "boot_script": [
+   "wait until map KokiriForest_Child",
+   "wait until control",
+   "pause",
+   "status"
+  ],
+  "hold": true,
+  "hold_max_s": 1200,
+  "after_hold": "stop",
+  "load_max_s": 400,
+  "cfg": {
+   "rng_seed_enabled": true,
+   "rng_seed": 12345
+  }
+ },
+ {
+  "label": "seedw-3",
+  "desc": "Repeatability: 500-frame walk from the load, exact trace, rng_seed 12345 (fixed address layout), boot 3 of 4",
+  "profile": "load",
+  "home": "local/home",
+  "driver": "dbg",
+  "boot_script": [
+   "wait until map KokiriForest_Child",
+   "wait until control",
+   "pause",
+   "status"
+  ],
+  "hold": true,
+  "hold_max_s": 1200,
+  "after_hold": "stop",
+  "load_max_s": 400,
+  "cfg": {
+   "rng_seed_enabled": true,
+   "rng_seed": 12345
+  }
+ },
+ {
+  "label": "seedw-4",
+  "desc": "Repeatability: 500-frame walk from the load, exact trace, rng_seed 12345 (fixed address layout), boot 4 of 4",
+  "profile": "load",
+  "home": "local/home",
+  "driver": "dbg",
+  "boot_script": [
+   "wait until map KokiriForest_Child",
+   "wait until control",
+   "pause",
+   "status"
+  ],
+  "hold": true,
+  "hold_max_s": 1200,
+  "after_hold": "stop",
+  "load_max_s": 400,
+  "cfg": {
+   "rng_seed_enabled": true,
+   "rng_seed": 12345
+  }
+ }
+]

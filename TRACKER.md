@@ -96,7 +96,7 @@ In the order the changes went in. Patch names are under `patches/lichii/` and `p
 | `oot_anti_aliasing=1` ("No sharpening") to skip the upscale pass | The pass still runs in handheld mode | no gain | `research/allinone-frame-breakdown/` |
 | Fence-flush deferral (500 µs batching) off | 30.4 ms, twice as many command buffers | rejected | `research/path-to-60fps/` |
 | Run a frame ahead when the GPU is behind (`P60_RUN_AHEAD`); present outside the command buffer | No change | rejected | `research/path-to-60fps/` |
-| Fixed `rng_seed` | Pins `main`'s load address (0x80059000 on both boots); Link's end position identical with or without it; pictures not pixel-identical either way | inconclusive for gameplay randomness; not a default | `research/emulator-options/` |
+| Fixed `rng_seed` | Pins `main`'s load address (0x80059000 on both boots) and the game's random generator object, not the heap built during a load; the generator's stream does not repeat (`wip/rng-seed/`); a 500-frame walk from the load still ends in one of two places 0.5 m apart, seeded or not, from Havok body order (`wip/walk-repeat/`); pictures not pixel-identical either way | no help for repeatable runs; not a default | `research/emulator-options/` |
 | `record_frame_times` | Writes nothing when Lichii is stopped with `kill -9` | rejected | `research/emulator-options/` |
 
 ### CPU and JIT

@@ -1,0 +1,71 @@
+[
+ {
+  "label": "mc-1",
+  "desc": "Repeatability: 500-frame walk traced per frame, aligned start, RNG poke, pinned settings (boot 1 of 3)",
+  "profile": "load",
+  "home": "local/home",
+  "hold": true,
+  "hold_max_s": 1200,
+  "after_hold": "stop",
+  "load_max_s": 400
+ },
+ {
+  "label": "acc-1",
+  "desc": "Repeatability: 500-frame walk traced per frame, aligned start, RNG poke, CPU accuracy Accurate (boot 1 of 3)",
+  "profile": "load",
+  "home": "local/home",
+  "hold": true,
+  "hold_max_s": 1200,
+  "after_hold": "stop",
+  "load_max_s": 400,
+  "cfg": {
+   "cpu_accuracy": 1
+  }
+ },
+ {
+  "label": "mc-2",
+  "desc": "Repeatability: 500-frame walk traced per frame, aligned start, RNG poke, pinned settings (boot 2 of 3)",
+  "profile": "load",
+  "home": "local/home",
+  "hold": true,
+  "hold_max_s": 1200,
+  "after_hold": "stop",
+  "load_max_s": 400
+ },
+ {
+  "label": "acc-2",
+  "desc": "Repeatability: 500-frame walk traced per frame, aligned start, RNG poke, CPU accuracy Accurate (boot 2 of 3)",
+  "profile": "load",
+  "home": "local/home",
+  "hold": true,
+  "hold_max_s": 1200,
+  "after_hold": "stop",
+  "load_max_s": 400,
+  "cfg": {
+   "cpu_accuracy": 1
+  }
+ },
+ {
+  "label": "mc-3",
+  "desc": "Repeatability: 500-frame walk traced per frame, aligned start, RNG poke, pinned settings (boot 3 of 3)",
+  "profile": "load",
+  "home": "local/home",
+  "hold": true,
+  "hold_max_s": 1200,
+  "after_hold": "stop",
+  "load_max_s": 400
+ },
+ {
+  "label": "acc-3",
+  "desc": "Repeatability: 500-frame walk traced per frame, aligned start, RNG poke, CPU accuracy Accurate (boot 3 of 3)",
+  "profile": "load",
+  "home": "local/home",
+  "hold": true,
+  "hold_max_s": 1200,
+  "after_hold": "stop",
+  "load_max_s": 400,
+  "cfg": {
+   "cpu_accuracy": 1
+  }
+ }
+]

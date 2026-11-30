@@ -1,0 +1,94 @@
+[
+ {
+  "label": "pokeall-1",
+  "desc": "Repeatability: 500-frame walk from the load, RNG reset every frame from the title screen to control, rng_seed 12345, boot 1 of 4",
+  "profile": "load",
+  "home": "local/home",
+  "driver": "dbg",
+  "boot_script": [
+   "repeat until control max 200000",
+   "poke 210a0004a8 12345678 9abcdef0 fedcba9 87654321",
+   "wait 1",
+   "end",
+   "pause",
+   "status"
+  ],
+  "hold": true,
+  "hold_max_s": 1200,
+  "after_hold": "stop",
+  "load_max_s": 400,
+  "cfg": {
+   "rng_seed_enabled": true,
+   "rng_seed": 12345
+  }
+ },
+ {
+  "label": "pokeall-2",
+  "desc": "Repeatability: 500-frame walk from the load, RNG reset every frame from the title screen to control, rng_seed 12345, boot 2 of 4",
+  "profile": "load",
+  "home": "local/home",
+  "driver": "dbg",
+  "boot_script": [
+   "repeat until control max 200000",
+   "poke 210a0004a8 12345678 9abcdef0 fedcba9 87654321",
+   "wait 1",
+   "end",
+   "pause",
+   "status"
+  ],
+  "hold": true,
+  "hold_max_s": 1200,
+  "after_hold": "stop",
+  "load_max_s": 400,
+  "cfg": {
+   "rng_seed_enabled": true,
+   "rng_seed": 12345
+  }
+ },
+ {
+  "label": "pokeall-3",
+  "desc": "Repeatability: 500-frame walk from the load, RNG reset every frame from the title screen to control, rng_seed 12345, boot 3 of 4",
+  "profile": "load",
+  "home": "local/home",
+  "driver": "dbg",
+  "boot_script": [
+   "repeat until control max 200000",
+   "poke 210a0004a8 12345678 9abcdef0 fedcba9 87654321",
+   "wait 1",
+   "end",
+   "pause",
+   "status"
+  ],
+  "hold": true,
+  "hold_max_s": 1200,
+  "after_hold": "stop",
+  "load_max_s": 400,
+  "cfg": {
+   "rng_seed_enabled": true,
+   "rng_seed": 12345
+  }
+ },
+ {
+  "label": "pokeall-4",
+  "desc": "Repeatability: 500-frame walk from the load, RNG reset every frame from the title screen to control, rng_seed 12345, boot 4 of 4",
+  "profile": "load",
+  "home": "local/home",
+  "driver": "dbg",
+  "boot_script": [
+   "repeat until control max 200000",
+   "poke 210a0004a8 12345678 9abcdef0 fedcba9 87654321",
+   "wait 1",
+   "end",
+   "pause",
+   "status"
+  ],
+  "hold": true,
+  "hold_max_s": 1200,
+  "after_hold": "stop",
+  "load_max_s": 400,
+  "cfg": {
+   "rng_seed_enabled": true,
+   "rng_seed": 12345
+  }
+ }
+]

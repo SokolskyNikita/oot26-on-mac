@@ -1,0 +1,62 @@
+[
+ {
+  "label": "dumpsc-1",
+  "desc": "Repeatability: single core, from the load, walk 28 frames, dump Havok's body tables (boot 1 of 3)",
+  "profile": "load",
+  "home": "local/home",
+  "driver": "dbg",
+  "boot_script": [
+   "wait until map KokiriForest_Child",
+   "wait until control",
+   "pause",
+   "status"
+  ],
+  "hold": true,
+  "hold_max_s": 1800,
+  "after_hold": "stop",
+  "load_max_s": 600,
+  "cfg": {
+   "use_multi_core": false
+  }
+ },
+ {
+  "label": "dumpsc-2",
+  "desc": "Repeatability: single core, from the load, walk 28 frames, dump Havok's body tables (boot 2 of 3)",
+  "profile": "load",
+  "home": "local/home",
+  "driver": "dbg",
+  "boot_script": [
+   "wait until map KokiriForest_Child",
+   "wait until control",
+   "pause",
+   "status"
+  ],
+  "hold": true,
+  "hold_max_s": 1800,
+  "after_hold": "stop",
+  "load_max_s": 600,
+  "cfg": {
+   "use_multi_core": false
+  }
+ },
+ {
+  "label": "dumpsc-3",
+  "desc": "Repeatability: single core, from the load, walk 28 frames, dump Havok's body tables (boot 3 of 3)",
+  "profile": "load",
+  "home": "local/home",
+  "driver": "dbg",
+  "boot_script": [
+   "wait until map KokiriForest_Child",
+   "wait until control",
+   "pause",
+   "status"
+  ],
+  "hold": true,
+  "hold_max_s": 1800,
+  "after_hold": "stop",
+  "load_max_s": 600,
+  "cfg": {
+   "use_multi_core": false
+  }
+ }
+]

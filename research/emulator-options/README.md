@@ -275,17 +275,18 @@ seed their own random generators from, through `svcGetInfo`), the `spl` service'
 | Link's final position | identical (0.0000 m apart) | identical (0.0000 m apart) |
 | Stand-1 screenshots | mean grey diff 6.0, 1.4% of pixels >40 | mean grey diff 7.8, 2.2% of pixels >40 |
 
-- **Fixed addresses across boots.** With a seed, every address in the game (symbol maps, debugger breakpoints,
-  memory watchers) is the same each boot, instead of moving with ASLR. Useful for any memory or debugger tooling.
-- **Link's movement is repeatable without a seed**: the harness's frame-exact input and the game's fixed 1/60 s step
-  already give the same position to the millimetre.
+- **Fixed code addresses across boots.** With a seed, `main` and the other modules load at the same address each
+  boot, so symbol maps and breakpoints keep their addresses. Heap objects made during a load still move: Link's
+  actor was at four different addresses in four seeded boots.
+- **It does not make the game's random numbers repeat.** The game's global generator (a sead::Random, about 878
+  draws a frame) was on unrelated streams in two seeded boots ([`../../wip/rng-seed/`](../../wip/rng-seed/README.md)):
+  the game seeds it from something else.
+- **Link's movement is close to repeatable, seeded or not, but not exact.** The same 500-frame walk from the same
+  load ends in one of two places about 0.5 m apart, and within each to 0.02–0.3 mm. The split is one ground contact
+  half a second into the walk, set by the order in which the load creates Havok's physics bodies, which differs
+  every boot ([`../../wip/walk-repeat/`](../../wip/walk-repeat/README.md)).
 - **The picture is not pixel-identical either way**: leaves, fireflies, particles and Navi differ between runs, seeded
-  or not, so the game's visual randomness has another source (likely host timing).
-- **Not tested yet: gameplay randomness** (item drops, enemy behaviour, quest outcomes that the game decides at
-  random). If the game seeds those from the process entropy, a fixed seed makes them repeatable, which matters for
-  routes and setups that depend on a random outcome. Test: the same scripted action twice per seed (for example cut
-  the same grass or pots and read the drop from memory or from the sloperinaGZ practice mod's flag log), seeded
-  against unseeded.
+  or not.
 
 ### A JIT flush after loads (not adopted)
 

@@ -1,0 +1,14 @@
+[
+ {"label": "seed12345-a", "desc": "RNG seed test: rng_seed 12345, read the game's global random state after the load (run 1 of 2)",
+  "profile": "load", "cfg": {"rng_seed_enabled": true, "rng_seed": 12345},
+  "hold": true, "hold_max_s": 300, "after_hold": "stop"},
+ {"label": "seed12345-b", "desc": "RNG seed test: rng_seed 12345, read the game's global random state after the load (run 2 of 2)",
+  "profile": "load", "cfg": {"rng_seed_enabled": true, "rng_seed": 12345},
+  "hold": true, "hold_max_s": 300, "after_hold": "stop"},
+ {"label": "noseed-a", "desc": "RNG seed test: no seed (pinned setting), read the game's global random state after the load (run 1 of 2)",
+  "profile": "load",
+  "hold": true, "hold_max_s": 300, "after_hold": "stop"},
+ {"label": "noseed-b", "desc": "RNG seed test: no seed (pinned setting), read the game's global random state after the load (run 2 of 2)",
+  "profile": "load",
+  "hold": true, "hold_max_s": 300, "after_hold": "stop"}
+]

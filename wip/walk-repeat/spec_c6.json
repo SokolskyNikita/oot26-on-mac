@@ -1,0 +1,70 @@
+[
+ {
+  "label": "words-1",
+  "desc": "Repeatability: 500-frame walk traced with Link's animation fields, 1000 frames from the first frame of control after the save loads, RNG poke, boot 1 of 4",
+  "profile": "load",
+  "home": "local/home",
+  "driver": "dbg",
+  "boot_script": [
+   "wait until map KokiriForest_Child",
+   "wait until control",
+   "pause",
+   "status"
+  ],
+  "hold": true,
+  "hold_max_s": 1200,
+  "after_hold": "stop",
+  "load_max_s": 400
+ },
+ {
+  "label": "words-2",
+  "desc": "Repeatability: 500-frame walk traced with Link's animation fields, 1000 frames from the first frame of control after the save loads, RNG poke, boot 2 of 4",
+  "profile": "load",
+  "home": "local/home",
+  "driver": "dbg",
+  "boot_script": [
+   "wait until map KokiriForest_Child",
+   "wait until control",
+   "pause",
+   "status"
+  ],
+  "hold": true,
+  "hold_max_s": 1200,
+  "after_hold": "stop",
+  "load_max_s": 400
+ },
+ {
+  "label": "words-3",
+  "desc": "Repeatability: 500-frame walk traced with Link's animation fields, 1000 frames from the first frame of control after the save loads, RNG poke, boot 3 of 4",
+  "profile": "load",
+  "home": "local/home",
+  "driver": "dbg",
+  "boot_script": [
+   "wait until map KokiriForest_Child",
+   "wait until control",
+   "pause",
+   "status"
+  ],
+  "hold": true,
+  "hold_max_s": 1200,
+  "after_hold": "stop",
+  "load_max_s": 400
+ },
+ {
+  "label": "words-4",
+  "desc": "Repeatability: 500-frame walk traced with Link's animation fields, 1000 frames from the first frame of control after the save loads, RNG poke, boot 4 of 4",
+  "profile": "load",
+  "home": "local/home",
+  "driver": "dbg",
+  "boot_script": [
+   "wait until map KokiriForest_Child",
+   "wait until control",
+   "pause",
+   "status"
+  ],
+  "hold": true,
+  "hold_max_s": 1200,
+  "after_hold": "stop",
+  "load_max_s": 400
+ }
+]
