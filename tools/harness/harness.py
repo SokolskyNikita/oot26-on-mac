@@ -99,6 +99,8 @@ def parser():
         q.add_argument("--pad", default=pad, metavar="NAME|FILE", help="bind player 1 to a controller (pads/NAME.json)")
         q.add_argument("--max-s", type=int, default=max_s, help=f"longest hold in seconds (default {max_s})")
         q.add_argument("--lock-wait", type=int, default=lock.WAIT_DEFAULT_S, metavar="S")
+        q.add_argument("--front", action="store_true", default=name == "play",
+                       help="let Lichii come to the front and take the keyboard (default for play only)")
         return q
     held("play", "a game for a person to play, on a controller", 5400, pad="pro2")
     held("hold", "a game held for scripts", 1500)
@@ -159,6 +161,8 @@ def held_spec(a, app, home):
                                                                                or "the standard ones")}[a.cmd]
     s = {"label": a.cmd, "desc": f"{a.title or what}", "profile": "load", "hold": True, "after_hold": "stop",
          "hold_max_s": a.max_s, "lock_minutes": 90 if a.cmd == "play" else 45, "settle_s": 0, "build_wait": False}
+    if a.front:
+        s["front"] = True
     if home:
         s["home"] = str(home)
     if app:

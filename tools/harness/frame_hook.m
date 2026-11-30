@@ -1,4 +1,4 @@
-// libverifyhook.dylib: loaded into Lichii with DYLD_INSERT_LIBRARIES by the harness (engine.py). Three jobs, no window
+// libverifyhook.dylib: loaded into Lichii with DYLD_INSERT_LIBRARIES by the harness (engine.py). Four jobs, no window
 // focus needed:
 //
 // 1. Frame clock. Swizzles -[CAMetalLayer nextDrawable] (MoltenVK takes one drawable per presented swapchain image)
@@ -8,6 +8,10 @@
 // 2. Screenshots. A process may capture its own windows without the Screen Recording permission, so this captures
 //    Lichii's main window (CGWindowListCreateImage on our own window id) while it sits behind other windows.
 // 3. The window title: a suffix that says which session, run, attempt and step this is.
+// 4. With VERIFY_NO_ACTIVATE=1: Lichii does not take the keyboard from the app the person is working in. Its own
+//    calls to activate itself do nothing, its window is ordered in without becoming key (so it comes up behind the
+//    app in front), and if the system makes it active anyway during launch, the app that was in front gets the
+//    focus back. A click on Lichii's window still activates it as usual.
 //
 // Control: UDP 127.0.0.1:$VERIFY_PORT, one command per datagram, one reply:
 //   count        -> "<frames so far>"
@@ -38,6 +42,42 @@ static id hooked_nextDrawable(id self, SEL cmd) {
     if (g_fd >= 0) write(g_fd, &t, sizeof t);
     atomic_fetch_add(&g_count, 1);
     return drawable;
+}
+
+// --- VERIFY_NO_ACTIVATE: stay behind the app the person is working in
+static NSRunningApplication *g_front_before;   // the app in front when Lichii started
+static uint64_t g_started_ns;
+static IMP g_orig_make_key_front;
+
+static void no_activate_bool(id self, SEL cmd, BOOL flag) {}      // -[NSApplication activateIgnoringOtherApps:]
+static void no_activate(id self, SEL cmd) {}                      // -[NSApplication activate] (macOS 14 and later)
+static void order_front_only(id self, SEL cmd, id sender) {       // -[NSWindow makeKeyAndOrderFront:]
+    if (NSApp.active) ((void (*)(id, SEL, id))g_orig_make_key_front)(self, cmd, sender);   // the person clicked us
+    else [(NSWindow *)self orderFront:sender];                    // lands behind the other app's key window
+}
+
+static void give_focus_back(void) {
+    // The system activates an app that was just started, whatever the app asks for. Only during launch, so that a
+    // person who clicks Lichii later keeps it in front.
+    if (clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - g_started_ns > 30ull * 1000000000ull) return;
+    NSRunningApplication *prev = g_front_before;
+    if (!prev || prev.terminated || prev.processIdentifier == getpid()) return;
+    if (@available(macOS 14.0, *)) [NSApp yieldActivationToApplication:prev];
+    [prev activateWithOptions:0];
+}
+
+static void install_no_activate(void) {
+    g_started_ns = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    g_front_before = NSWorkspace.sharedWorkspace.frontmostApplication;
+    Method m = class_getInstanceMethod([NSApplication class], @selector(activateIgnoringOtherApps:));
+    if (m) method_setImplementation(m, (IMP)no_activate_bool);
+    m = class_getInstanceMethod([NSApplication class], NSSelectorFromString(@"activate"));
+    if (m) method_setImplementation(m, (IMP)no_activate);
+    m = class_getInstanceMethod([NSWindow class], @selector(makeKeyAndOrderFront:));
+    if (m) g_orig_make_key_front = method_setImplementation(m, (IMP)order_front_only);
+    [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidBecomeActiveNotification object:nil
+                                                     queue:NSOperationQueue.mainQueue
+                                                usingBlock:^(NSNotification *n) { give_focus_back(); }];
 }
 
 typedef CGImageRef (*CreateImageFn)(CGRect, uint32_t, uint32_t, uint32_t);
@@ -145,6 +185,8 @@ __attribute__((constructor)) static void init(void) {
     // Keep the hook out of anything Lichii starts (it runs helper processes).
     unsetenv("DYLD_INSERT_LIBRARIES");
     if (!dir || !port) return;
+    const char *quiet = getenv("VERIFY_NO_ACTIVATE");
+    if (quiet && *quiet == '1') install_no_activate();
     int s = bind_control(atoi(port));
     if (s < 0) {
         fprintf(stderr, "[verifyhook] cannot bind 127.0.0.1:%s, hook off in pid %d\n", port, getpid());

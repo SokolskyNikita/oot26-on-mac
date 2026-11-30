@@ -18,7 +18,7 @@ PROFILES = ("measure", "load", "boot")
 
 # Every key a spec entry may carry.
 EVERY_RUN = {"label", "desc", "profile", "app", "args", "cfg", "env", "home", "server", "repeat", "build_wait",
-             "lock_minutes", "cold_metal_cache", "tool", "driver"}
+             "lock_minutes", "cold_metal_cache", "tool", "driver", "front"}
 AFTER_LOAD = {"save", "expect_spawn", "save_index", "resave", "settle_s", "jsdbg", "server_calls", "capture",
               "flicker", "hold", "plugin", "hold_max_s", "after_hold", "end_white_max", "cube_check",
               "keep_cube_captures", "on_corrupt"}

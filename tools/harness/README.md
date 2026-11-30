@@ -257,6 +257,7 @@ Every profile:
 | `cold_metal_cache` | `false` | Boot from an empty Metal cache: the app's own cache is held aside and put back afterwards ("Cold boots") |
 | `tool` | none | Lines for sloperinaGZ's `settings.ini` for this run only, such as `{"remote_control": 1}`; the owner's file comes back afterwards ("The practice tool") |
 | `driver` | debug server for `measure`, else sloperinaGZ when it is there | `"sloperina"` or `"dbg"` ("Input") |
+| `front` | off | `true` lets Lichii come to the front and take the keyboard when it starts. Off, it comes up behind the app in front ("The frame hook"). `harness.py play` sets it; the other held-game commands take `--front` |
 
 Profiles `load` and `measure`:
 
@@ -523,6 +524,13 @@ runtime. The hook removes itself from the environment, so Lichii's child process
 - **Frame clock.** It swizzles `-[CAMetalLayer nextDrawable]`: MoltenVK takes one drawable per presented frame.
   Each call appends a timestamp to the run folder's `frames.bin`. The counts agree with Lichii's own `last 600
   presents` averages (stock, standing: hook 47.72 ms, Lichii 47.62 ms).
+- **Lichii stays behind your work.** A started Lichii would take the keyboard from the app in front. Unless the
+  spec says `"front": true`, the hook makes Lichii's own calls to activate itself do nothing, orders its window in
+  without making it the key window, and, if the system activates Lichii during its first 30 s anyway, gives the
+  focus back to the app that was in front. A click on Lichii's window brings it forward as usual. Checked on
+  macOS 27.2.1 (2026-11-29): the app in front kept the focus through a whole boot, load and checks, and with
+  `--front` Lichii took it within a second; a measured run behind another app's window walked at a 18.08 ms p50
+  (run ab-20261129-170949, local run data, not tracked).
 - **Screenshots, without the screen or focus.** A process may capture its own windows without the Screen Recording
   permission. So the hook captures Lichii's main window from inside, with `CGWindowListCreateImage` on its own
   window id. This works while the window is behind other windows; a minimised window or one on another Space was

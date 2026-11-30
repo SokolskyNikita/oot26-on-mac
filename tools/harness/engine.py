@@ -379,6 +379,8 @@ def _one_run(spec, out, attempt="1/1"):
     env.update(h.env())                               # a private data root, when the run has one
     env.update({"MVK_P60_NO_APPNAP": "1", "VERIFY_DIR": str(rd), "VERIFY_PORT": str(HOOK_PORT),
                 "DYLD_INSERT_LIBRARIES": str(HOOK)})
+    if not spec.get("front"):                         # Lichii stays behind the app the person is working in
+        env["VERIFY_NO_ACTIVATE"] = "1"
     env.update({"EDEN_NX2_DEBUG_SERVER": "127.0.0.1:6545", "EDEN_NX2_DEBUG_DIR": str(rd / "dumps")})
     env.update({k: str(v).replace("{rd}", str(rd)) for k, v in spec.get("env", {}).items()})
     if spec.get("variants"):
