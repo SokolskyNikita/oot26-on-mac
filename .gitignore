@@ -15,6 +15,7 @@ tools/lldb/jsdbg.cmd
 tools/lldb/jsdbg.int
 tools/lldb/jsdbg.log
 tools/lldb/jsdbg.out
+tools/lldb/gdbremote.log
 # Harness: logs, the pause switch
 tools/harness/*.log
 tools/harness/PAUSE

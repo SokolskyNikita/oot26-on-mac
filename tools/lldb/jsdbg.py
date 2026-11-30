@@ -328,7 +328,7 @@ def dump_fault(t):
              code_corrupted=bool(ref and code and ref != code))
 
 
-lldb_cmd(f"log enable -f {D}/gdbremote.log gdb-remote packets")   # forensic packet trace (overwritten per attach)
+lldb_cmd(f"log enable -f {os.path.dirname(os.path.abspath(sys.argv[1]))}/gdbremote.log gdb-remote packets")   # packet trace, beside the log
 t0 = time.time()
 _ev = lldb.SBEvent()
 while listener.GetNextEvent(_ev):      # drop the attach stop event
