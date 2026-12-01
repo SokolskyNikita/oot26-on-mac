@@ -76,14 +76,11 @@ build and what was tried: [TRACKER.md](TRACKER.md). What is wrong with it: [KNOW
 ## Changing the pinned build
 
 A new base (another Lichii or MoltenVK revision, or a re-pinned series) needs a clear gain over the installed
-build: frame times accepted by `harness.py accept` (below), 20 % faster loads, or a visible fault fixed. "As good as
-gold" is not enough. Say beforehand which gain it should bring, and
-recommend against promoting when none is met. Small fixes to the current series are not new bases. What is kept
-from older builds: `build/keep/README.txt`.
-
-A change that is meant to improve frame times is judged by `tools/harness/harness.py accept` (the rule is in
-[tools/harness/README.md](tools/harness/README.md), "Judging a change by frame times"); faster loads (20 %) and a
-visible fault fixed are the other reasons to change the build.
+build: frame times accepted by `tools/harness/harness.py accept` (the rule is in
+[tools/harness/README.md](tools/harness/README.md), "Judging a change by frame times"), 20 % faster loads, or a
+visible fault fixed. "As good as gold" is not enough. Say beforehand which gain it should bring, and recommend
+against promoting when none is met. Small fixes to the current series are not new bases. What is kept from older
+builds: `build/keep/README.txt`.
 
 A change is a commit on branch `gold` in `build/src/lichii` or `build/src/moltenvk` (author date equal to committer
 date, so `build.sh` reproduces the commit id), a re-export of the patch series, new ids in `versions.lock`, a row in
