@@ -6,6 +6,18 @@ research behind each of them.
 
 No game files are here. You need your own dump of the game (title `0400486024DEC000`, v1.1.1).
 
+![The pinned build in Kokiri Forest](media/pinned-build.png)
+
+## Start here
+
+| If you want to… | Read |
+| --- | --- |
+| Play the game on your Mac with this build | [Building it](#building-it), then the settings in [config/README.md](config/README.md). There is no download: you build the app on your own Mac |
+| See how it went from 25 fps towards 60, and why | [research/mac-performance](research/mac-performance/README.md), the overview; every topic is listed in [research/](research/README.md) |
+| Know the remake's glitches | [OOT-GLITCHES.md](OOT-GLITCHES.md), and [the infinite jumpslash played by a script](research/infinite-jumpslash/README.md) ([video](https://www.youtube.com/watch?v=TQp3hR4JfWk)) |
+| Reuse the patches or the measuring tools | [TRACKER.md](TRACKER.md) (every change and its effect), [patches/](patches/), the harness in [tools/harness/](tools/harness/README.md) |
+| Know what is still wrong | [KNOWN-ISSUES.md](KNOWN-ISSUES.md) and the unfinished threads in [wip/](wip/README.md) |
+
 ## Where it stands
 
 Measured on an Apple M4 Pro (Mac16,8, 14 cores, 48 GB), macOS 27.0.1, in Kokiri Forest at 1x resolution, handheld
@@ -26,8 +38,6 @@ The validation runs of the pinned build (2026-11-19, three runs, before the slim
 GPU code byte-identical): walking 18.7 / 18.8 / 18.9 ms, standing after the walk 16.6 / 16.5 / 16.6 ms, boot to
 in-game 38.4 / 39.4 / 40.4 s.
 
-![The pinned build in Kokiri Forest](media/pinned-build.png)
-
 ![Standing frame time from stock Lichii build 228 to the pinned build](media/frame-time-steps.png)
 
 ![Frame times on the test walk without and with the shared JIT code cache](media/walk-frame-times.png)
@@ -40,7 +50,7 @@ What this is not, yet:
   16.5–16.6 ms); walking it does not (18.9–19.6 ms, with one frame in twenty over 26 ms).
 - **Not native code execution.** The CPU side is the dynarmic recompiler with one code cache shared by the guest
   cores. Lichii's Hypervisor backend loads twice as fast and walks faster, but 2 of 26 boots had a
-  corrupted picture; that work is unfinished ([TRACKER.md](TRACKER.md)).
+  corrupted picture; that work is stopped ([wip/hypervisor](wip/hypervisor/README.md)).
 - **Measured in one area.** Kokiri Forest, plus two walks in Gerudo Valley.
 - **Compared with an old baseline.** Lichii has shipped newer builds since 228; they are not measured here.
 

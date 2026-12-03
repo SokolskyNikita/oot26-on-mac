@@ -13,10 +13,8 @@ as a fixed-timing script that sloperinaGZ plays inside the game, why it works, a
 
 ## Running it
 
-It needs sloperinaGZ with remote control, which is open upstream as
-[PracticeROM/sloperina#48](https://github.com/PracticeROM/sloperina/pull/48),
-[#49](https://github.com/PracticeROM/sloperina/pull/49) and [#50](https://github.com/PracticeROM/sloperina/pull/50)
-(the script uses `repeat`, `input`, `place` and `status`).
+It needs [sloperinaGZ](https://github.com/PracticeROM/sloperina/releases) 0.0.11 or newer, the first release with
+remote control (the script uses `repeat`, `input`, `place` and `status`).
 
 1. Game 1.1.1, child Link in Kokiri Forest, the Deku Stick on ZR and the Boomerang just right of it in the item
    wheel. No normal jump (X) or sidehop since the title screen (see [the cap](#the-cap)).
