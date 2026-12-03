@@ -15,7 +15,7 @@ No game files are here. You need your own dump of the game (title `0400486024DEC
 | Play the game on your Mac with this build | [Building it](#building-it), then the settings in [config/README.md](config/README.md). There is no download: you build the app on your own Mac |
 | See how it went from 25 fps towards 60, and why | [research/mac-performance](research/mac-performance/README.md), the overview; every topic is listed in [research/](research/README.md) |
 | Know the remake's glitches | [OOT-GLITCHES.md](OOT-GLITCHES.md), and [the infinite jumpslash played by a script](research/infinite-jumpslash/README.md) ([video](https://www.youtube.com/watch?v=TQp3hR4JfWk)) |
-| Run experiments on the game from a script | [The harness](#the-harness-the-game-as-a-test-bench), then [tools/harness/](tools/harness/README.md) |
+| Test a sloperinaGZ build in the game, or run experiments on it from a script | [The harness](#the-harness-the-game-as-a-test-bench), then [tools/harness/](tools/harness/README.md) |
 | Reuse the patches | [TRACKER.md](TRACKER.md) (every change and its effect) and [patches/](patches/) |
 | Know what is still wrong | [KNOWN-ISSUES.md](KNOWN-ISSUES.md) and the unfinished threads in [wip/](wip/README.md) |
 | Ask a question, report a problem or send a measurement from your Mac | [CONTRIBUTING.md](CONTRIBUTING.md) |
@@ -60,34 +60,53 @@ What this is not, yet:
 
 ## The harness: the game as a test bench
 
-The second result here is the tool that made the first one possible. [tools/harness/](tools/harness/README.md) turns
-the emulator into something a script, or an AI agent, can run experiments on unattended and trust the numbers from.
-Every in-game measurement here since 2026-11-17 came out of it.
+The second result here is the tool that made the first one possible. [tools/harness/](tools/harness/README.md)
+boots the game in the emulator, loads a save by name, drives it from a script and reads the result back from memory,
+unattended, on an Apple silicon Mac. Every in-game measurement here since 2026-11-17 came out of it, and so did the
+[remote-control](https://github.com/PracticeROM/sloperina) features this repository's author added to sloperinaGZ.
+
+### For sloperinaGZ developers
+
+Test a build of the practice tool in the real game, without touching a controller:
 
 ```bash
 cd tools/harness
-./harness.py run specs/smoke.json         # boot, load a save, walk a route, stand: frame times and a scored picture
-./harness.py accept RUNS_DIR route-off- route-on-  # did the change help? a verdict over alternating paired runs
-./harness.py hold & ./harness.py wait     # keep one game up for scripts...
-./harness.py do status "fire savepos"     # ...and drive it, timed on the game's own frames
+./harness.py check --plugin BUILD_DIR              # boot with your build, run the in-game checks, exit 0 on pass
+./harness.py hold --plugin BUILD_DIR &             # or keep the game up with your build...
+./harness.py menu goto warps places -- press L       # ...work its menu with real presses, the cursor read back
+./harness.py do "set cheats/magic = on" status "wait 30"   # ...run remote-control scripts, a result per line
+./harness.py shot --spot kokiri-house OUT.png       # ...and take a picture of Link at a named spot for the PR
 ```
+
+- **`check`** installs the build (`subsdk9`, its `.ips` files, `remote.py`) on a private copy of the emulator's
+  folders, boots, and runs ten checks in the game: scripts are taken and answered, `wait N` and `step N` move the
+  frame counter by exactly N, `status` agrees with Link's position read from memory to within 1 cm, menu items set
+  and read back by name, a script's buttons reach the game, save and load position put Link back, stepped and
+  free-running input move him the same distance, and a warp by menu path loads the map. It ends with a scored
+  picture. Name checks to run only some, or a setup for a command under test (a pending warp, a running cutscene).
+- **`menu goto`** opens the menu and moves the cursor one press at a time, checking where it is after each from the
+  plugin's own `menu` line: every submenu remembers its cursor, so a fixed list of presses lands somewhere else.
+- **`each --boots N -- CMD`** repeats a script on fresh boots, for a bug that shows once in a few.
+- **Two channels at once.** sloperinaGZ's remote control knows the game (maps, Link, menus, game frames); Lichii's
+  debug server knows the machine (any memory address, presented frames, pictures, the log) and still answers when the
+  game has hung or the plugin did not load. `session.attach()` gives both in Python.
+
+It needs the pinned build of this repository and your own dump of game 1.1.1: setup is in
+[tools/harness/README.md](tools/harness/README.md), "Setting up on a new machine".
+
+### For measuring the emulator
 
 - **It catches the failures that stay silent.** Emulator runs hang, crash, start with a cold shader cache or draw a
   corrupt picture without a word in the logs. Every run checks for a hung boot, a guest crash (retried once), a walk
   that got stuck against an NPC, a cold Metal cache and its cause (an empty cache, a macOS update, a boot that
   skipped its pipelines), and scores its end picture for corruption.
 - **Its frame times compare.** A hook in the Metal layer stamps every presented frame (within 0.1 ms of Lichii's own
-  counter); each run gives p50 to p99 per phase. A change is accepted only when a confidence bound over alternating
+  counter), and each run gives p50 to p99 for standing, a scripted walk, and standing again.
+  `./harness.py accept RUNS_DIR route-off- route-on-` accepts a change only when a confidence bound over alternating
   paired runs says it clearly shrinks the shortfall from 60 fps, and no picture is corrupt.
-- **It reaches the game two ways.** Lichii's debug server for the machine (memory, frames, GPU traces, input) and
-  [sloperinaGZ](https://github.com/PracticeROM/sloperina)'s remote control for the game (the map, Link, warps, input
-  counted in game frames). The [frame-perfect infinite jumpslash](research/infinite-jumpslash/README.md) was played
-  this way.
 - **It is safe to share a machine with.** One emulator at a time under a lock with a lease, so people and agents
   queue instead of spoiling each other's runs; test builds run in their own data folders under their own bundle ids,
   so they never touch the pinned build's shader caches; the emulator's settings are put back after every run.
-- **It holds a game for people and scripts.** `play` with a controller, `hold` for scripts, `each --boots N` to
-  repeat an experiment on fresh boots, and `session.attach()` for Python.
 
 Beside it, [tools/statecheck](tools/statecheck/README.md) replays a recorded GPU trace and checks, draw by draw, that
 Metal holds the raster state Vulkan asked for: built after the white specks, which were that kind of fault. The
