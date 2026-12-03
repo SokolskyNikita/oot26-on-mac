@@ -1,8 +1,8 @@
 # oot26-on-mac
 
 The 2026 Switch 2 remake of *Ocarina of Time* running in the [Lichii](https://github.com/zortos293/Lichii) emulator
-on an Apple silicon Mac: one pinned build that can be rebuilt from public source, the patches it is made of, and the
-research behind each of them.
+on an Apple silicon Mac: one pinned build that can be rebuilt from public source, the patches it is made of, the
+research behind each of them, and [the harness](#the-harness-the-game-as-a-test-bench) that measured all of it.
 
 No game files are here. You need your own dump of the game (title `0400486024DEC000`, v1.1.1).
 
@@ -15,7 +15,8 @@ No game files are here. You need your own dump of the game (title `0400486024DEC
 | Play the game on your Mac with this build | [Building it](#building-it), then the settings in [config/README.md](config/README.md). There is no download: you build the app on your own Mac |
 | See how it went from 25 fps towards 60, and why | [research/mac-performance](research/mac-performance/README.md), the overview; every topic is listed in [research/](research/README.md) |
 | Know the remake's glitches | [OOT-GLITCHES.md](OOT-GLITCHES.md), and [the infinite jumpslash played by a script](research/infinite-jumpslash/README.md) ([video](https://www.youtube.com/watch?v=TQp3hR4JfWk)) |
-| Reuse the patches or the measuring tools | [TRACKER.md](TRACKER.md) (every change and its effect), [patches/](patches/), the harness in [tools/harness/](tools/harness/README.md) |
+| Run experiments on the game from a script | [The harness](#the-harness-the-game-as-a-test-bench), then [tools/harness/](tools/harness/README.md) |
+| Reuse the patches | [TRACKER.md](TRACKER.md) (every change and its effect) and [patches/](patches/) |
 | Know what is still wrong | [KNOWN-ISSUES.md](KNOWN-ISSUES.md) and the unfinished threads in [wip/](wip/README.md) |
 | Ask a question, report a problem or send a measurement from your Mac | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
@@ -56,6 +57,41 @@ What this is not, yet:
   corrupted picture; that work is stopped ([wip/hypervisor](wip/hypervisor/README.md)).
 - **Measured in one area.** Kokiri Forest, plus two walks in Gerudo Valley.
 - **Compared with an old baseline.** Lichii has shipped newer builds since 228; they are not measured here.
+
+## The harness: the game as a test bench
+
+The second result here is the tool that made the first one possible. [tools/harness/](tools/harness/README.md) turns
+the emulator into something a script, or an AI agent, can run experiments on unattended and trust the numbers from.
+Every in-game measurement here since 2026-11-17 came out of it.
+
+```bash
+cd tools/harness
+./harness.py run specs/smoke.json         # boot, load a save, walk a route, stand: frame times and a scored picture
+./harness.py accept RUNS_DIR route-off- route-on-  # did the change help? a verdict over alternating paired runs
+./harness.py hold & ./harness.py wait     # keep one game up for scripts...
+./harness.py do status "fire savepos"     # ...and drive it, timed on the game's own frames
+```
+
+- **It catches the failures that stay silent.** Emulator runs hang, crash, start with a cold shader cache or draw a
+  corrupt picture without a word in the logs. Every run checks for a hung boot, a guest crash (retried once), a walk
+  that got stuck against an NPC, a cold Metal cache and its cause (an empty cache, a macOS update, a boot that
+  skipped its pipelines), and scores its end picture for corruption.
+- **Its frame times compare.** A hook in the Metal layer stamps every presented frame (within 0.1 ms of Lichii's own
+  counter); each run gives p50 to p99 per phase. A change is accepted only when a confidence bound over alternating
+  paired runs says it clearly shrinks the shortfall from 60 fps, and no picture is corrupt.
+- **It reaches the game two ways.** Lichii's debug server for the machine (memory, frames, GPU traces, input) and
+  [sloperinaGZ](https://github.com/PracticeROM/sloperina)'s remote control for the game (the map, Link, warps, input
+  counted in game frames). The [frame-perfect infinite jumpslash](research/infinite-jumpslash/README.md) was played
+  this way.
+- **It is safe to share a machine with.** One emulator at a time under a lock with a lease, so people and agents
+  queue instead of spoiling each other's runs; test builds run in their own data folders under their own bundle ids,
+  so they never touch the pinned build's shader caches; the emulator's settings are put back after every run.
+- **It holds a game for people and scripts.** `play` with a controller, `hold` for scripts, `each --boots N` to
+  repeat an experiment on fresh boots, and `session.attach()` for Python.
+
+Beside it, [tools/statecheck](tools/statecheck/README.md) replays a recorded GPU trace and checks, draw by draw, that
+Metal holds the raster state Vulkan asked for: built after the white specks, which were that kind of fault. The
+rest of the tools are listed in [tools/](tools/README.md).
 
 ## What the pinned build is made of
 

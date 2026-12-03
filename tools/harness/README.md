@@ -1,7 +1,12 @@
 # harness: driving and measuring Lichii through its debug server
 
-Tools for running the game unattended in Lichii and A/B-testing settings, builds and patches. What they found is in
-[../../research/emulator-options/README.md](../../research/emulator-options/README.md).
+Tools for running the game unattended in Lichii and A/B-testing settings, builds and patches. One command boots the
+game, loads a save by name, walks Link on a fixed route, times every presented frame and scores the end picture for
+corruption. Each run also reports what would silently spoil its numbers (a hung boot, a guest crash, a stuck walk, a
+cold shader cache and its cause), and `accept` judges a change over paired runs. A held game takes scripts through
+Lichii's debug server or sloperinaGZ's remote control, and a lock with a lease lets several people or agents share
+one Mac. In short, with examples: [../../README.md](../../README.md), "The harness: the game as a test bench". What
+it found about Lichii's settings: [../../research/emulator-options/README.md](../../research/emulator-options/README.md).
 
 | File | What |
 | --- | --- |
