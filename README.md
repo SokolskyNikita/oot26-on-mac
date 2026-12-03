@@ -17,6 +17,9 @@ No game files are here. You need your own dump of the game (title `0400486024DEC
 | Know the remake's glitches | [OOT-GLITCHES.md](OOT-GLITCHES.md), and [the infinite jumpslash played by a script](research/infinite-jumpslash/README.md) ([video](https://www.youtube.com/watch?v=TQp3hR4JfWk)) |
 | Reuse the patches or the measuring tools | [TRACKER.md](TRACKER.md) (every change and its effect), [patches/](patches/), the harness in [tools/harness/](tools/harness/README.md) |
 | Know what is still wrong | [KNOWN-ISSUES.md](KNOWN-ISSUES.md) and the unfinished threads in [wip/](wip/README.md) |
+| Ask a question, report a problem or send a measurement from your Mac | [CONTRIBUTING.md](CONTRIBUTING.md) |
+
+Words used without explanation (pinned, gold, p50, KI-3, stand2…) are in [GLOSSARY.md](GLOSSARY.md).
 
 ## Where it stands
 
@@ -118,7 +121,8 @@ To run the game you also need your dump added as a game folder in Lichii and the
 
 Measurements and scripted runs go through the harness in [tools/harness/](tools/harness/README.md): one emulator
 at a time under a lock, input through Lichii's debug server, game state read from memory, the picture scored and
-looked at. The rules are in [CLAUDE.md](CLAUDE.md).
+looked at. Setting it up on your own Mac: its README, "Setting up on a new machine". [CLAUDE.md](CLAUDE.md) holds
+the rules for AI agents working here.
 
 ## Changing the pinned build
 
