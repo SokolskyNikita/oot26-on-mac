@@ -549,10 +549,11 @@ runtime. The hook removes itself from the environment, so Lichii's child process
 ## The practice tool
 
 The game in this setup has the practice tool sloperinaGZ installed ([PracticeROM/sloperina](https://github.com/PracticeROM/sloperina),
-built on 2026-11-29 from upstream `master` at `1bac3c2`, 0.0.16 plus six commits; its files are in Lichii's
+built on 2026-12-10 from upstream `master` at `0422a6a`, 0.0.18; its files are in Lichii's
 `load/0400486024DEC000/sloperinaGZ` and `sdmc/sloperinaGZ`, installed as its INSTALLATION.md says, with the build line
 in `sloperinaGZ/subsdk9-build.txt`). An earlier release is rebuilt from its tag in the sloperina repository. The smoke test with this
-build (run ab-20261129-123438) walked at 18.5 ms and stood at 17.1 ms (p50); with 0.0.14 (run ab-20261126-112724)
+build (run ab-20261210-205014) walked at 18.6 ms and stood at 17.1 ms (p50); with 0.0.16 plus six commits (`1bac3c2`,
+run ab-20261129-123438) it was 18.5 and 17.1 ms, with 0.0.14 (run ab-20261126-112724)
 it was 18.9 and 17.5 ms, with 0.0.13 (run ab-20261126-080917) 18.6 and 16.9 ms, and the 2026-11-19 runs with 0.0.9
 gave the same. sloperinaGZ reads the owner's `settings.ini` (version 1) and updates it in memory (to version 2 since
 0.0.16) at each boot; the harness puts the file back after each run. The harness reads game state from memory
