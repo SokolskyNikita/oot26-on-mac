@@ -1,0 +1,79 @@
+From cc6abf855b12a7e825094dad0e8334c48162839c Mon Sep 17 00:00:00 2001
+From: Liam McFadden <liam.e.mcfadden@gmail.com>
+Date: Mon, 23 Nov 2026 10:46:43 -0500
+Subject: [PATCH] video_core: don't wait for unfinished reads while popping
+ fences
+
+The fence thread writes a released fence's downloads with a cache lock
+held. Waiting there for a later read waits for the GPU back, which may be
+waiting for the same lock. Only write reads that have already finished.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/video_core/buffer_cache/buffer_cache.h | 4 ++++
+ src/video_core/fence_manager.h             | 3 +++
+ src/video_core/nx2_async_readback.h        | 4 ++++
+ 3 files changed, 11 insertions(+)
+
+diff --git a/src/video_core/buffer_cache/buffer_cache.h b/src/video_core/buffer_cache/buffer_cache.h
+index bd5bc7b7fa2..7842795e58c 100644
+--- a/src/video_core/buffer_cache/buffer_cache.h
++++ b/src/video_core/buffer_cache/buffer_cache.h
+@@ -838,10 +838,14 @@ std::optional<u64> BufferCache<P>::FinishReadDownloads(DAddr device_addr, u64 si
+         std::unique_lock lock{mutex};
+         // The newest one over the range: those before it are written first.
+         std::optional<u64> tick;
++        const bool finished_only = VideoCore::AsyncReadback::t_finished_reads_only;
+         for (const ReadDownload& download : read_downloads) {
+             // EDEN_NX2_READ_CHECK: a check alone is waited for too, as its read's download.
+             if (download.write_ranges.Intersects(device_addr, size) ||
+                 (download.check && download.check->own.Intersects(device_addr, size))) {
++                if (finished_only && !runtime.IsFree(download.tick)) {
++                    continue;
++                }
+                 tick = download.tick;
+             }
+         }
+diff --git a/src/video_core/fence_manager.h b/src/video_core/fence_manager.h
+index 8ce3f709713..cee248f74d2 100644
+--- a/src/video_core/fence_manager.h
++++ b/src/video_core/fence_manager.h
+@@ -28,6 +28,7 @@
+ #include "video_core/gpu_split.h"
+ #include "video_core/host1x/host1x.h"
+ #include "video_core/host1x/syncpoint_manager.h"
++#include "video_core/nx2_async_readback.h"
+ #include "video_core/nx2_fast_draw.h"
+ #include "video_core/nx2_profile.h"
+ #include "video_core/rasterizer_interface.h"
+@@ -330,6 +331,7 @@ class FenceManager {
+                 texture_pops += (released.flushes & TextureFlushes) != 0 ? 1 : 0;
+                 buffer_pops += (released.flushes & BufferFlushes) != 0 ? 1 : 0;
+             }
++            VideoCore::AsyncReadback::t_finished_reads_only = true;
+             if (texture_pops != 0) {
+                 std::scoped_lock lock{texture_cache.mutex};
+                 for (size_t i = 0; i < texture_pops; ++i) {
+@@ -342,6 +344,7 @@ class FenceManager {
+                     buffer_cache.PopAsyncFlushes();
+                 }
+             }
++            VideoCore::AsyncReadback::t_finished_reads_only = false;
+             // Queries and operations keep their per-fence order.
+             for (Released& released : batch) {
+                 query_cache.PopAsyncFlushes();
+diff --git a/src/video_core/nx2_async_readback.h b/src/video_core/nx2_async_readback.h
+index dbefe9ee765..5eb51078e9b 100644
+--- a/src/video_core/nx2_async_readback.h
++++ b/src/video_core/nx2_async_readback.h
+@@ -70,6 +70,10 @@ inline constexpr std::array<const char*, static_cast<size_t>(Landing::Count)> la
+ 
+ /// Set on a guest thread while GPU::OnCPURead writes its downloads to guest memory.
+ inline thread_local bool t_reading{};
++/// Set on the fence thread while it writes a released fence's downloads with a cache lock held.
++/// Reads before that fence are done, and waiting for a later one would wait for the GPU back,
++/// which may be waiting for the same lock.
++inline thread_local bool t_finished_reads_only{};
+ /// The reads this thread waited for (EDEN_NX2_GUEST_THREAD_STATS tells read-backs apart by it).
+ inline thread_local u64 t_reads{};
+ 

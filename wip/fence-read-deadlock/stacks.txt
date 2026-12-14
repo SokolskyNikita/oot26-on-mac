@@ -1,0 +1,180 @@
+Thread stacks of three hung Lichii processes (macOS sample, 1 ms interval), pinned build a1ee50a6ef.
+Only the threads of the deadlock are kept: the fence thread, the GPU thread (the split's front), the split's back,
+and the guest cores that are not idle. Addresses and the libsystem frames under each wait are cut.
+
+====================================================================================================
+Sample 1: run ab-20261214-003112, first boot (launched 00:31:12, sampled 00:35:48)
+====================================================================================================
+1203 Thread_1521741: GPUFencingThread
+    VideoCommon::FenceManager<Vulkan::FenceManagerParams>::ReleaseThreadFunc(std::stop_token) + 1516
+    VideoCommon::TextureCache<Vulkan::TextureCacheParams>::PopAsyncFlushes() + 1176
+    Tegra::MemoryManager::WriteBlockImpl(unsigned long long, void const*, unsigned long, VideoCommon::CacheType, bool) + 668
+    Tegra::MemoryManager::WriteBlockImpl(unsigned long long, void const*, unsigned long, VideoCommon::CacheType, bool)::$_3::operator()(unsigned long, unsigned long, unsigned long) const + 360
+    VideoCommon::BufferCache<Vulkan::BufferCacheParams>::FinishReadDownloads(unsigned long long, unsigned long long) + 692
+    Vulkan::BufferCacheRuntime::WaitForHostRead(unsigned long long) + 116
+    Vulkan::Scheduler::WaitSubmitted(unsigned long long) + 200
+    __semwait_signal + 8,4
+
+1203 Thread_1521801: CPUCore_1
+    Core::CpuManager::GuestThreadFunction(Kernel::KernelCore&) + 24
+    Core::CpuManager::MultiCoreRunGuestThread(Kernel::KernelCore&) + 108
+    Kernel::PhysicalCore::RunThread(Kernel::KernelCore&, Kernel::KThread*) + 288
+    Core::ArmDynarmic64::RunThread(Kernel::KThread*) + 400
+    ???
+    Core::DynarmicCallbacks64::MemoryRead(unsigned long long, unsigned long) + 196
+    Core::Memory::Memory::Read32(Common::TypedAddress<true, Common::ProcessAddressTag>) + 112
+    Core::Memory::Memory::Impl::GetPointerImpl<unsigned int Core::Memory::Memory::Impl::Read<unsigned int>(Common::TypedAddress<true, Common::ProcessAddressTag>)::'lambda'(), unsigned int Core::Memory::Memory::Impl::Read<unsigned int>(Common::TypedAddress<true, Common::ProcessAddressTag>)::'lambda0'()>(unsigned long long, unsigned int&&, unsigned int Core::Memory::Memory::Impl::Read<unsigned int>(Common::TypedAddress<true, Common::ProcessAddressTag>)::'lambda0'()&&) const + 248
+    Core::Memory::Memory::Impl::DownloadFromRasterizer(unsigned long long, unsigned long) + 392
+    Core::DeviceMemoryManager<Tegra::MaxwellDeviceTraits>::ApplyOpOnPAddr<Core::Memory::Memory::Impl::DownloadFromRasterizer(unsigned long long, unsigned long)::'lambda0'(unsigned long long)&>(unsigned long long, Common::ScratchBuffer<unsigned int>&, Core::Memory::Memory::Impl::DownloadFromRasterizer(unsigned long long, unsigned long)::'lambda0'(unsigned long long)&) + 152
+    Tegra::GPU::Impl::OnCPURead(unsigned long long, unsigned long long) + 396
+    __psynch_cvwait + 8
+
+1203 Thread_1529056: GPU
+    Tegra::Control::Scheduler::ResumePending(Tegra::GPU&) + 128
+    Tegra::DmaPusher::DispatchCalls() + 44
+    Tegra::DmaPusher::Step() + 2516
+    Tegra::DmaPusher::ProcessCommands(std::span<Tegra::CommandHeader const, 18446744073709551615ul>, unsigned long) + 432
+    Tegra::DmaPusher::CallMethod(unsigned int) + 88
+    Tegra::Engines::Puller::CallPullerMethod(Tegra::DmaPusher&, Tegra::Engines::Puller::MethodCall const&) + 1564
+    Tegra::Engines::Puller::ProcessSemaphoreTriggerMethod(Tegra::DmaPusher&) + 2096
+    VideoCommon::GpuSplit::Drain(VideoCommon::DrainSite) + 1116
+    __ulock_wait + 8
+
+1203 Thread_1529346: GPUBack
+    VideoCommon::GpuSplit::BackLoop(std::stop_token) + 1384
+    VideoCommon::GpuSplit::Execute(unsigned long long const*, unsigned long) + 2432
+    Tegra::Engines::KeplerCompute::CallMethod(Core::System&, unsigned int, unsigned int, bool) + 220
+    Tegra::Engines::KeplerCompute::ProcessNativeMethod(Core::System&, unsigned int, unsigned int, bool) + 2156
+    Tegra::Engines::KeplerCompute::ProcessNativeMethod(Core::System&, unsigned int, unsigned int, bool) + 9032
+    Tegra::NativeQmdScheduler::Signal<Tegra::Engines::KeplerCompute::ProcessNativeMethod(Core::System&, unsigned int, unsigned int, bool)::$_7, Tegra::Engines::KeplerCompute::ProcessNativeMethod(Core::System&, unsigned int, unsigned int, bool)::$_1, Tegra::Engines::KeplerCompute::ProcessNativeMethod(Core::System&, unsigned int, unsigned int, bool)::$_8>(unsigned long long, unsigned int, Tegra::Engines::KeplerCompute::ProcessNativeMethod(Core::System&, unsigned int, unsigned int, bool)::$_7, Tegra::Engines::KeplerCompute::ProcessNativeMethod(Core::System&, unsigned int, unsigned int, bool)::$_1, Tegra::Engines::KeplerCompute::ProcessNativeMethod(Core::System&, unsigned int, unsigned int, bool)::$_8) + 1644
+    Tegra::Engines::KeplerCompute::DispatchNativeCompute(std::array<unsigned int, 64ul> const&) + 2448
+    Vulkan::RasterizerVulkan::DispatchCompute() + 1032
+    std::lock[abi:nqe220106]<Common::SpinRecursiveMutex, Common::SpinRecursiveMutex>(Common::SpinRecursiveMutex&, Common::SpinRecursiveMutex&) + 80
+    Common::SpinRecursiveMutex::LockContended() + 308
+    __ulock_wait + 8
+
+====================================================================================================
+Sample 2: run ab-20261214-003112, second boot (launched 00:36:14, sampled 00:39:01)
+====================================================================================================
+1226 Thread_1630025: GPUFencingThread
+    VideoCommon::FenceManager<Vulkan::FenceManagerParams>::ReleaseThreadFunc(std::stop_token) + 1516
+    VideoCommon::TextureCache<Vulkan::TextureCacheParams>::PopAsyncFlushes() + 1176
+    Tegra::MemoryManager::WriteBlockImpl(unsigned long long, void const*, unsigned long, VideoCommon::CacheType, bool) + 668
+    Tegra::MemoryManager::WriteBlockImpl(unsigned long long, void const*, unsigned long, VideoCommon::CacheType, bool)::$_3::operator()(unsigned long, unsigned long, unsigned long) const + 360
+    VideoCommon::BufferCache<Vulkan::BufferCacheParams>::FinishReadDownloads(unsigned long long, unsigned long long) + 692
+    Vulkan::BufferCacheRuntime::WaitForHostRead(unsigned long long) + 116
+    Vulkan::Scheduler::WaitSubmitted(unsigned long long) + 200
+    __semwait_signal + 8
+
+1226 Thread_1630084: CPUCore_0
+    Core::CpuManager::GuestThreadFunction(Kernel::KernelCore&) + 24
+    Core::CpuManager::MultiCoreRunGuestThread(Kernel::KernelCore&) + 108
+    Kernel::PhysicalCore::RunThread(Kernel::KernelCore&, Kernel::KThread*) + 288
+    Core::ArmDynarmic64::RunThread(Kernel::KThread*) + 400
+    ???
+    Core::DynarmicCallbacks64::MemoryRead(unsigned long long, unsigned long) + 196
+    Core::Memory::Memory::Read32(Common::TypedAddress<true, Common::ProcessAddressTag>) + 112
+    Core::Memory::Memory::Impl::GetPointerImpl<unsigned int Core::Memory::Memory::Impl::Read<unsigned int>(Common::TypedAddress<true, Common::ProcessAddressTag>)::'lambda'(), unsigned int Core::Memory::Memory::Impl::Read<unsigned int>(Common::TypedAddress<true, Common::ProcessAddressTag>)::'lambda0'()>(unsigned long long, unsigned int&&, unsigned int Core::Memory::Memory::Impl::Read<unsigned int>(Common::TypedAddress<true, Common::ProcessAddressTag>)::'lambda0'()&&) const + 248
+    Core::Memory::Memory::Impl::DownloadFromRasterizer(unsigned long long, unsigned long) + 392
+    Core::DeviceMemoryManager<Tegra::MaxwellDeviceTraits>::ApplyOpOnPAddr<Core::Memory::Memory::Impl::DownloadFromRasterizer(unsigned long long, unsigned long)::'lambda0'(unsigned long long)&>(unsigned long long, Common::ScratchBuffer<unsigned int>&, Core::Memory::Memory::Impl::DownloadFromRasterizer(unsigned long long, unsigned long)::'lambda0'(unsigned long long)&) + 152
+    Tegra::GPU::Impl::OnCPURead(unsigned long long, unsigned long long) + 396
+    __psynch_cvwait + 8
+
+1226 Thread_1630086: CPUCore_2
+    Core::CpuManager::GuestThreadFunction(Kernel::KernelCore&) + 24
+    Core::CpuManager::MultiCoreRunGuestThread(Kernel::KernelCore&) + 108
+    Kernel::PhysicalCore::RunThread(Kernel::KernelCore&, Kernel::KThread*) + 288
+    Core::ArmDynarmic64::RunThread(Kernel::KThread*) + 400
+    ???
+    Core::DynarmicCallbacks64::MemoryRead(unsigned long long, unsigned long) + 196
+    Core::Memory::Memory::Read32(Common::TypedAddress<true, Common::ProcessAddressTag>) + 112
+    Core::Memory::Memory::Impl::GetPointerImpl<unsigned int Core::Memory::Memory::Impl::Read<unsigned int>(Common::TypedAddress<true, Common::ProcessAddressTag>)::'lambda'(), unsigned int Core::Memory::Memory::Impl::Read<unsigned int>(Common::TypedAddress<true, Common::ProcessAddressTag>)::'lambda0'()>(unsigned long long, unsigned int&&, unsigned int Core::Memory::Memory::Impl::Read<unsigned int>(Common::TypedAddress<true, Common::ProcessAddressTag>)::'lambda0'()&&) const + 248
+    Core::Memory::Memory::Impl::DownloadFromRasterizer(unsigned long long, unsigned long) + 392
+    Core::DeviceMemoryManager<Tegra::MaxwellDeviceTraits>::ApplyOpOnPAddr<Core::Memory::Memory::Impl::DownloadFromRasterizer(unsigned long long, unsigned long)::'lambda0'(unsigned long long)&>(unsigned long long, Common::ScratchBuffer<unsigned int>&, Core::Memory::Memory::Impl::DownloadFromRasterizer(unsigned long long, unsigned long)::'lambda0'(unsigned long long)&) + 152
+    Tegra::GPU::Impl::OnCPURead(unsigned long long, unsigned long long) + 396
+    __psynch_cvwait + 8
+
+1226 Thread_1630089: CPUCore_5
+    Core::CpuManager::GuestThreadFunction(Kernel::KernelCore&) + 24
+    Core::CpuManager::MultiCoreRunGuestThread(Kernel::KernelCore&) + 108
+    Kernel::PhysicalCore::RunThread(Kernel::KernelCore&, Kernel::KThread*) + 288
+    Core::ArmDynarmic64::RunThread(Kernel::KThread*) + 400
+    ???
+    Core::DynarmicCallbacks64::MemoryRead(unsigned long long, unsigned long) + 196
+    Core::Memory::Memory::Read32(Common::TypedAddress<true, Common::ProcessAddressTag>) + 112
+    Core::Memory::Memory::Impl::GetPointerImpl<unsigned int Core::Memory::Memory::Impl::Read<unsigned int>(Common::TypedAddress<true, Common::ProcessAddressTag>)::'lambda'(), unsigned int Core::Memory::Memory::Impl::Read<unsigned int>(Common::TypedAddress<true, Common::ProcessAddressTag>)::'lambda0'()>(unsigned long long, unsigned int&&, unsigned int Core::Memory::Memory::Impl::Read<unsigned int>(Common::TypedAddress<true, Common::ProcessAddressTag>)::'lambda0'()&&) const + 248
+    Core::Memory::Memory::Impl::DownloadFromRasterizer(unsigned long long, unsigned long) + 392
+    Core::DeviceMemoryManager<Tegra::MaxwellDeviceTraits>::ApplyOpOnPAddr<Core::Memory::Memory::Impl::DownloadFromRasterizer(unsigned long long, unsigned long)::'lambda0'(unsigned long long)&>(unsigned long long, Common::ScratchBuffer<unsigned int>&, Core::Memory::Memory::Impl::DownloadFromRasterizer(unsigned long long, unsigned long)::'lambda0'(unsigned long long)&) + 152
+    Tegra::GPU::Impl::OnCPURead(unsigned long long, unsigned long long) + 396
+    __psynch_cvwait + 8
+
+1226 Thread_1637283: GPU
+    Tegra::Control::Scheduler::ResumePending(Tegra::GPU&) + 128
+    Tegra::DmaPusher::DispatchCalls() + 44
+    Tegra::DmaPusher::Step() + 2516
+    Tegra::DmaPusher::ProcessCommands(std::span<Tegra::CommandHeader const, 18446744073709551615ul>, unsigned long) + 432
+    Tegra::DmaPusher::CallMethod(unsigned int) + 88
+    Tegra::Engines::Puller::CallPullerMethod(Tegra::DmaPusher&, Tegra::Engines::Puller::MethodCall const&) + 1564
+    Tegra::Engines::Puller::ProcessSemaphoreTriggerMethod(Tegra::DmaPusher&) + 2096
+    VideoCommon::GpuSplit::Drain(VideoCommon::DrainSite) + 1116
+    __ulock_wait + 8
+
+1226 Thread_1637930: GPUBack
+    VideoCommon::GpuSplit::BackLoop(std::stop_token) + 1384
+    VideoCommon::GpuSplit::Execute(unsigned long long const*, unsigned long) + 1800
+    VideoCommon::QueryCacheBase<Vulkan::QueryCacheParams>::CounterReport(unsigned long long, VideoCommon::QueryType, VideoCommon::QueryPropertiesFlags, unsigned int, unsigned int) + 1192
+    VideoCommon::FenceManager<Vulkan::FenceManagerParams>::SignalFence(std::function<void ()>&&) + 540
+    VideoCommon::FenceManager<Vulkan::FenceManagerParams>::CommitCacheFlushes() + 92
+    Common::SpinRecursiveMutex::LockContended() + 308
+    __ulock_wait + 8
+
+====================================================================================================
+Sample 3: run ab-20261214-005924 (launched 00:59:24, sampled 01:10:47)
+====================================================================================================
+1028 Thread_2186781: GPUFencingThread
+    VideoCommon::FenceManager<Vulkan::FenceManagerParams>::ReleaseThreadFunc(std::stop_token) + 1516
+    VideoCommon::TextureCache<Vulkan::TextureCacheParams>::PopAsyncFlushes() + 1176
+    Tegra::MemoryManager::WriteBlockImpl(unsigned long long, void const*, unsigned long, VideoCommon::CacheType, bool) + 668
+    Tegra::MemoryManager::WriteBlockImpl(unsigned long long, void const*, unsigned long, VideoCommon::CacheType, bool)::$_3::operator()(unsigned long, unsigned long, unsigned long) const + 360
+    VideoCommon::BufferCache<Vulkan::BufferCacheParams>::FinishReadDownloads(unsigned long long, unsigned long long) + 692
+    Vulkan::BufferCacheRuntime::WaitForHostRead(unsigned long long) + 116
+    Vulkan::Scheduler::WaitSubmitted(unsigned long long) + 200
+    __semwait_signal + 8
+
+1028 Thread_2186845: CPUCore_1
+    Core::CpuManager::GuestThreadFunction(Kernel::KernelCore&) + 24
+    Core::CpuManager::MultiCoreRunGuestThread(Kernel::KernelCore&) + 108
+    Kernel::PhysicalCore::RunThread(Kernel::KernelCore&, Kernel::KThread*) + 288
+    Core::ArmDynarmic64::RunThread(Kernel::KThread*) + 400
+    ???
+    Core::DynarmicCallbacks64::MemoryRead(unsigned long long, unsigned long) + 196
+    Core::Memory::Memory::Read32(Common::TypedAddress<true, Common::ProcessAddressTag>) + 112
+    Core::Memory::Memory::Impl::GetPointerImpl<unsigned int Core::Memory::Memory::Impl::Read<unsigned int>(Common::TypedAddress<true, Common::ProcessAddressTag>)::'lambda'(), unsigned int Core::Memory::Memory::Impl::Read<unsigned int>(Common::TypedAddress<true, Common::ProcessAddressTag>)::'lambda0'()>(unsigned long long, unsigned int&&, unsigned int Core::Memory::Memory::Impl::Read<unsigned int>(Common::TypedAddress<true, Common::ProcessAddressTag>)::'lambda0'()&&) const + 248
+    Core::Memory::Memory::Impl::DownloadFromRasterizer(unsigned long long, unsigned long) + 392
+    Core::DeviceMemoryManager<Tegra::MaxwellDeviceTraits>::ApplyOpOnPAddr<Core::Memory::Memory::Impl::DownloadFromRasterizer(unsigned long long, unsigned long)::'lambda0'(unsigned long long)&>(unsigned long long, Common::ScratchBuffer<unsigned int>&, Core::Memory::Memory::Impl::DownloadFromRasterizer(unsigned long long, unsigned long)::'lambda0'(unsigned long long)&) + 152
+    Tegra::GPU::Impl::OnCPURead(unsigned long long, unsigned long long) + 396
+    __psynch_cvwait + 8
+
+1028 Thread_2200367: GPU
+    Tegra::Control::Scheduler::ResumePending(Tegra::GPU&) + 128
+    Tegra::DmaPusher::DispatchCalls() + 44
+    Tegra::DmaPusher::Step() + 2516
+    Tegra::DmaPusher::ProcessCommands(std::span<Tegra::CommandHeader const, 18446744073709551615ul>, unsigned long) + 432
+    Tegra::DmaPusher::CallMethod(unsigned int) + 88
+    Tegra::Engines::Puller::CallPullerMethod(Tegra::DmaPusher&, Tegra::Engines::Puller::MethodCall const&) + 1564
+    Tegra::Engines::Puller::ProcessSemaphoreTriggerMethod(Tegra::DmaPusher&) + 2096
+    VideoCommon::GpuSplit::Drain(VideoCommon::DrainSite) + 1116
+    __ulock_wait + 8
+
+1028 Thread_2200649: GPUBack
+    VideoCommon::GpuSplit::BackLoop(std::stop_token) + 1384
+    VideoCommon::GpuSplit::Execute(unsigned long long const*, unsigned long) + 2432
+    Tegra::Engines::KeplerCompute::CallMethod(Core::System&, unsigned int, unsigned int, bool) + 220
+    Tegra::Engines::KeplerCompute::ProcessNativeMethod(Core::System&, unsigned int, unsigned int, bool) + 2156
+    Tegra::Engines::KeplerCompute::ProcessNativeMethod(Core::System&, unsigned int, unsigned int, bool) + 9032
+    Tegra::NativeQmdScheduler::Signal<Tegra::Engines::KeplerCompute::ProcessNativeMethod(Core::System&, unsigned int, unsigned int, bool)::$_7, Tegra::Engines::KeplerCompute::ProcessNativeMethod(Core::System&, unsigned int, unsigned int, bool)::$_1, Tegra::Engines::KeplerCompute::ProcessNativeMethod(Core::System&, unsigned int, unsigned int, bool)::$_8>(unsigned long long, unsigned int, Tegra::Engines::KeplerCompute::ProcessNativeMethod(Core::System&, unsigned int, unsigned int, bool)::$_7, Tegra::Engines::KeplerCompute::ProcessNativeMethod(Core::System&, unsigned int, unsigned int, bool)::$_1, Tegra::Engines::KeplerCompute::ProcessNativeMethod(Core::System&, unsigned int, unsigned int, bool)::$_8) + 1644
+    Tegra::Engines::KeplerCompute::DispatchNativeCompute(std::array<unsigned int, 64ul> const&) + 2448
+    Vulkan::RasterizerVulkan::DispatchCompute() + 1032
+    std::lock[abi:nqe220106]<Common::SpinRecursiveMutex, Common::SpinRecursiveMutex>(Common::SpinRecursiveMutex&, Common::SpinRecursiveMutex&) + 80
+    Common::SpinRecursiveMutex::LockContended() + 308
+    __ulock_wait + 8
