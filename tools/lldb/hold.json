@@ -7,6 +7,7 @@
   "profile": "load",
   "hold": true,
   "hold_max_s": 3600,
+  "stall_s": 0,
   "after_hold": "stop",
   "lock_minutes": 90,
   "build_wait": false

@@ -20,7 +20,7 @@ PROFILES = ("measure", "load", "boot")
 EVERY_RUN = {"label", "desc", "profile", "app", "args", "cfg", "env", "home", "server", "repeat", "build_wait",
              "lock_minutes", "cold_metal_cache", "tool", "driver", "front"}
 AFTER_LOAD = {"save", "load_max_s", "boot_script", "expect_spawn", "save_index", "resave", "settle_s", "jsdbg",
-              "server_calls", "capture", "flicker", "hold", "plugin", "hold_max_s", "after_hold", "end_white_max",
+              "server_calls", "capture", "flicker", "hold", "plugin", "hold_max_s", "stall_s", "after_hold", "end_white_max",
               "cube_check", "keep_cube_captures", "on_corrupt"}
 MEASURED = {"phase_frames", "stand_frames", "stand_first", "walk", "walk_shots", "bounce_chunk", "bounce_min_m",
             "leash_m", "turn_frames", "poll_hz", "variants", "at_end", "waypoints", "waypoint_start",

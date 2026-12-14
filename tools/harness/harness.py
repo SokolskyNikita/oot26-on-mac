@@ -192,6 +192,8 @@ def held_spec(a, app, home):
                                                                                or "the standard ones")}[a.cmd]
     s = {"label": a.cmd, "desc": f"{a.title or what}", "profile": "load", "hold": True, "after_hold": "stop",
          "hold_max_s": a.max_s, "lock_minutes": 90 if a.cmd == "play" else 45, "settle_s": 0, "build_wait": False}
+    if a.cmd == "play":
+        s["stall_s"] = 0                               # a person is watching: a still picture is theirs to judge
     if a.front:
         s["front"] = True
     if home:

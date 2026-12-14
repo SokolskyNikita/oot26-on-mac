@@ -324,6 +324,57 @@ def load(r):
             raise RuntimeError(f"resave: {cap} did not change")
 
 
+class Stall:
+    """Whether a held game has stopped presenting frames: the frame hook's count has not moved for `limit` seconds
+    while the debug server says the emulator is not paused. A limit of 0 turns the check off (a spec's
+    "stall_s": 0, for a hold that stops the guest on purpose, such as breakpoint work)."""
+
+    def __init__(self, limit, count=None, paused=None, now=time.time):
+        self.limit, self.now = limit, now
+        self.count = count or globals()["count"]
+        self.paused = paused or self._paused
+        self.last, self.since = None, now()
+
+    @staticmethod
+    def _paused():
+        try:
+            return bool(dbg.call("status", timeout=5).get("paused"))
+        except Exception:                      # noqa: BLE001  (a debug server that does not answer is not a pause)
+            return False
+
+    def hung(self):
+        if self.limit <= 0:
+            return False
+        n = self.count()
+        if n >= 0 and n != self.last:          # -1: the hook did not answer, which is no frame either
+            self.last, self.since = n, self.now()
+            return False
+        if self.now() - self.since < self.limit:
+            return False
+        if self.paused():
+            self.since = self.now()
+            return False
+        return True
+
+    @staticmethod
+    def kill(proc, rd):
+        """Save the hung Lichii's thread stacks beside the run (macOS `sample`), then kill it. Returns the file."""
+        out = rd / "hung-stacks.txt"
+        try:
+            subprocess.run(["sample", str(proc.pid), "2", "-file", str(out)], capture_output=True, timeout=40)
+        except Exception:                      # noqa: BLE001  (the kill matters more than the stacks)
+            pass
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+        try:
+            proc.wait(timeout=10)
+        except Exception:                      # noqa: BLE001
+            pass
+        return str(out) if out.exists() else None
+
+
 def hold(r):
     """With "hold": keep the game up for clients until it is released (session.py)."""
     spec, rd, proc, alive, title, h, attempt = r.spec, r.rd, r.proc, r.alive, r.title, r.h, r.attempt
@@ -342,16 +393,28 @@ def hold(r):
         same = lambda: (session.read() or {}).get("lichii_pid") == proc.pid
         title("held"); print(f"{spec['label']}: held, main {dbg.MAIN:#x}; `harness.py release` to go on", flush=True)
         t_hold = time.time()
+        stall = Stall(float(spec.get("stall_s", 30)))
+        hung = None
         while same() and alive() and time.time() - t_hold < float(spec.get("hold_max_s", 900)):
-            lock.renew_lock(spec.get("lock_minutes"))   # a held game that is alive is progress; hold_max_s bounds it
+            if stall.hung():
+                # No frame for stall_s seconds and the emulator is not paused: it is hung (a deadlock in Lichii
+                # looks like this). Keep its threads' stacks, then kill it; the run then ends as a death while
+                # held, so the batch boots the game again.
+                hung = stall.kill(proc, rd)
+                print(f"{spec['label']}: no new frame for {stall.limit:g} s at frame {stall.last}: Lichii "
+                      f"{proc.pid} is hung; stacks in {hung}; killed", flush=True)
+                break
+            lock.renew_lock(spec.get("lock_minutes"))   # a held game that presents frames is progress
             time.sleep(1)
         if not alive():
             reports = sorted(Path.home().glob("Library/Logs/DiagnosticReports/lichii*.ips"),
                              key=lambda f: f.stat().st_mtime)
             report = next((str(f) for f in reversed(reports) if f.stat().st_mtime >= t0 - 5), None)
             session.died({"lichii_pid": proc.pid, "attempt": attempt, "held_s":
-                          round(time.time() - t_hold, 1), "crash_report": report})
-            print(f"{spec['label']}: Lichii {proc.pid} died while held; crash report {report}", flush=True)
+                          round(time.time() - t_hold, 1), "crash_report": None if hung else report,
+                          "hung": bool(hung), "stacks": hung})
+            if not hung:
+                print(f"{spec['label']}: Lichii {proc.pid} died while held; crash report {report}", flush=True)
         if same():                            # the time ran out, or Lichii died: the hold is over
             session.clear()
         if alive() and spec.get("after_hold") == "stop":

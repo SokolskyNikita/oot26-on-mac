@@ -282,6 +282,7 @@ Profiles `load` and `measure`:
 | `flicker` | none | N screenshots in a row at the spawn, kept in `flicker/`, counted for one-frame flashes in the grass left of Link (`flicker` in `result.json`); sloperinaGZ's watch panel is hidden meanwhile |
 | `hold` | `false` | Right after the load, keep the game up for clients until `./harness.py release` ("The held game") |
 | `hold_max_s` | 900 | The longest hold, in seconds |
+| `stall_s` | 30 | A held game that presents no frame for this many seconds, and is not paused, is hung: its threads' stacks go to `hung-stacks.txt` in the run folder, Lichii is killed, and the run ends as a death while held (so the batch boots again). 0 turns it off; `harness.py play` and the lldb hold run with 0 |
 | `after_hold` | none | `"stop"` ends the run when the hold does (outcome `completed (held, then stopped)`): no settle, walk, stand or picture scoring, which would use a Link that a warp may have replaced |
 | `plugin` | none | The folder of the sloperinaGZ build the held game runs (its `remote.py` is the client scripts use) |
 | `end_white_max` | `config.json`'s 1.0 for its save, else none | The clipped-white limit on the end picture, in percent (below) |
@@ -354,7 +355,8 @@ More on some of them:
 - `hold`: while it is held the session file exists ("The held game" below): main's address, Link's object, the run
   folder, the SD card folder, the Lichii (`lichii_pid`) and the attempt (`"1/1 retry"` after a crash; a client that
   sees either change is driving a new game). If Lichii dies while held, a file of the same name ending in `.died`
-  appears at once, with the pid, how long it was held and the newest Lichii crash report.
+  appears at once, with the pid, how long it was held and the newest Lichii crash report; `"hung": true` and
+  `stacks` instead when the harness killed it for presenting no frames (`stall_s`).
 
 ### What a run reports
 
