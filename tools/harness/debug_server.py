@@ -1,7 +1,10 @@
 """Tiny client for Lichii's debug server (EDEN_NX2_DEBUG_SERVER): one JSON-lines request per call."""
 import json, socket, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ports  # noqa: E402  (the port this boot's server listens on: ports.py)
 def call(method, timeout=120, **params):
-    s = socket.create_connection(("127.0.0.1", 6545), timeout=timeout)
+    s = socket.create_connection(("127.0.0.1", ports.port("debug")), timeout=timeout)
     s.sendall((json.dumps({"id": 1, "method": method, "params": params}) + "\n").encode())
     buf = b""
     while not buf.endswith(b"\n"):

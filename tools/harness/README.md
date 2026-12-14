@@ -25,6 +25,7 @@ it found about Lichii's settings: [../../research/emulator-options/README.md](..
 | `metalcache.py` | The Metal shader cache of a Lichii app (macOS keeps one per bundle id) and whether a boot from it is cold; `python3 metalcache.py [APP …]` prints each app's cache size, stamps and what to expect. Takes paths, launches nothing |
 | `tests/` | Offline tests of the parts that only read files (the Metal cache, run plans and spec keys, test apps), on made-up folders, on every spec file in the repository and on this machine's recorded runs: `python3 -m unittest discover -s tools/harness/tests` (no emulator, under a second) |
 | `debug_server.py` | Minimal client for Lichii's debug server (`python3 debug_server.py status`, or `from debug_server import call`) |
+| `ports.py` | The debug server's and the frame hook's ports, chosen at every boot ("The ports"); `python3 ports.py` prints the current boot's ports and who holds the usual ones |
 | [`../diag/`](../diag/README.md) | Readers of a run folder's diagnostic output: `frames.py` (p50 / p90 / p95 / p99 / max per phase from `frames.bin`, bands, segments), `stutter.py` (the stutter trace by phase), `gpu.py` (frame profiler and sync trace), `stats.py` (periodic statistics), `jit.py` (JIT recordings); the catalogue of diagnostic switches and capture specs |
 | `../speckcheck/` | Speck tools (screenshot bursts scored for white specks, GPU trace replay). `measure.py` imports `speckhunt` and `whitecount` from there for `at_end`, `walk_shots` and `on_corrupt` |
 | `session.py` | The held game's file and `attach()` for clients ("The held game") |
@@ -90,7 +91,7 @@ where Link is) and differ in what they know and what clock they run on.
 
 | | Lichii's debug server | sloperinaGZ's remote control |
 | --- | --- | --- |
-| What it is | Part of the emulator: a JSON-lines server on `127.0.0.1:6545`, on for every harness run (`EDEN_NX2_DEBUG_SERVER`) | Part of the practice tool, a module loaded into the game: a script is a file on the emulated SD card (`sloperinaGZ/remote/cmd.txt`), run on the game's own thread, answered line by line in `out.txt` |
+| What it is | Part of the emulator: a JSON-lines server on `127.0.0.1`, port 6545 unless that is held ("The ports"), on for every harness run (`EDEN_NX2_DEBUG_SERVER`) | Part of the practice tool, a module loaded into the game: a script is a file on the emulated SD card (`sloperinaGZ/remote/cmd.txt`), run on the game's own thread, answered line by line in `out.txt` |
 | What it knows | The machine: guest memory, presented frames, the emulator's log, the GPU. Link and the menus are addresses to it | The game: the map, Link, menu items, events, dialogs and saved flags, by name |
 | Its clock | Presented frames (what reaches the window) and wall time | The game's frame counter: a step lasts exactly its frames of game time however slowly they are presented |
 | When it works | Any data root and any Lichii build, from the first second of a boot, and still when the game has hung | Only where the plugin is installed and `remote_control=1`, on the game versions it supports, and only while the game's thread runs (from the game's first frames, the title screen included) |
@@ -523,6 +524,24 @@ code is `lock.py`; every harness command that boots takes the lock itself.
   kills running emulators without holding the lock would kill a measurement in progress.
 - `touch PAUSE` in this folder makes every taker wait, outside the lock, until the file is removed.
 
+## The ports
+
+A boot listens on two local ports: the debug server on TCP 6545 and the frame hook on UDP 26799. Neither is fixed.
+Before Lichii starts, the harness takes each usual port when it is free and the next free one above it when it is
+not, passes them to Lichii (`EDEN_NX2_DEBUG_SERVER`, `VERIFY_PORT`) and writes them to
+`~/.local/state/oot26/ports.json` (`$OOT26_PORTS` names another file). `debug_server.py` and the hook's client read
+that file, so every script follows the boot without knowing the number. A boot that moved says so in one line:
+`debug port 6545 is held by lichii pid 74930 (exiting, cannot be killed; ...): using 6546`.
+
+This exists because a killed Lichii can stay behind for hours in the "exiting" state (`ps` STAT `?Es`, no memory):
+`kill -9` does nothing to it, `pgrep` does not list it, and it keeps its listening ports until the Mac restarts.
+With fixed ports every later boot then failed with "Debug server cannot listen on 127.0.0.1:6545: Address already
+in use". Such a process needs no attention now: the next boot goes round it, and goes back to the usual ports once
+they are free.
+
+Not covered: the GDB stub's port 6543 (`use_gdbstub`, the lldb route) is set inside Lichii's own config, so a
+debugger run still needs that port free.
+
 ## The frame hook
 
 `frame_hook.m`, built to `build/libverifyhook.dylib` by the harness when it is missing or older than its source, is
@@ -543,7 +562,7 @@ runtime. The hook removes itself from the environment, so Lichii's child process
   permission. So the hook captures Lichii's main window from inside, with `CGWindowListCreateImage` on its own
   window id. This works while the window is behind other windows; a minimised window or one on another Space was
   not tried. The window is captured at 1x (1280 points wide).
-- Control is UDP on `127.0.0.1:26799`: `count` returns the frame count, `shot <path>` writes a PNG, `title <text>`
+- Control is UDP on `127.0.0.1`, port 26799 unless that is held ("The ports"): `count` returns the frame count, `shot <path>` writes a PNG, `title <text>`
   sets the window title.
 
 ## The practice tool

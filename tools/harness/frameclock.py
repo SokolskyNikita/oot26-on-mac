@@ -6,16 +6,16 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ports  # noqa: E402  (the port this boot's hook listens on: ports.py)
 from roots import HERE  # noqa: E402
 
 
 HOOK_SRC, HOOK = HERE / "frame_hook.m", HERE / "build/libverifyhook.dylib"   # the frame hook (frame_hook.m says what it does)
-HOOK_PORT = 26799
 
 
 def hook(cmd):
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(3)
-    s.sendto(cmd.encode(), ("127.0.0.1", HOOK_PORT))
+    s.sendto(cmd.encode(), ("127.0.0.1", ports.port("hook")))
     try:
         return s.recvfrom(4096)[0].decode()
     except socket.timeout:

@@ -23,7 +23,8 @@ import drive_sloperina  # noqa: E402
 import roots  # noqa: E402
 import measure  # noqa: E402
 from debug_server import call, kab  # noqa: E402
-from frameclock import HOOK, HOOK_PORT, build_hook, count, hook, tmark  # noqa: E402
+from frameclock import HOOK, build_hook, count, hook, tmark  # noqa: E402
+import ports  # noqa: E402
 from link_actor import find_link, pos  # noqa: E402
 from measure import stats  # noqa: E402
 from roots import CONFIG, DEFAULT_APP, GAME, HERE, JSDBG, run_home, set_cfg, tool_binds_restore, tool_binds_set, use_home  # noqa: E402
@@ -411,11 +412,16 @@ def _one_run(spec, out, attempt="1/1"):
             raise SystemExit(f"{spec['label']}: \"jsdbg\": `lldb -P` named no Python module folder")
     env = dict(os.environ)
     env.update(h.env())                               # a private data root, when the run has one
-    env.update({"MVK_P60_NO_APPNAP": "1", "VERIFY_DIR": str(rd), "VERIFY_PORT": str(HOOK_PORT),
+    # The ports this boot listens on: the usual ones unless something still holds them (a Lichii stuck exiting keeps
+    # its ports until the Mac restarts and cannot be killed), then the next free ones. Every client reads ports.py.
+    boot_ports, port_notes = ports.pick()
+    for note in port_notes:
+        print(f"{spec['label']}: {note}", flush=True)
+    env.update({"MVK_P60_NO_APPNAP": "1", "VERIFY_DIR": str(rd), "VERIFY_PORT": str(boot_ports["hook"]),
                 "DYLD_INSERT_LIBRARIES": str(HOOK)})
     if not spec.get("front"):                         # Lichii stays behind the app the person is working in
         env["VERIFY_NO_ACTIVATE"] = "1"
-    env.update({"EDEN_NX2_DEBUG_SERVER": "127.0.0.1:6545", "EDEN_NX2_DEBUG_DIR": str(rd / "dumps")})
+    env.update({"EDEN_NX2_DEBUG_SERVER": f"127.0.0.1:{boot_ports['debug']}", "EDEN_NX2_DEBUG_DIR": str(rd / "dumps")})
     env.update({k: str(v).replace("{rd}", str(rd)) for k, v in spec.get("env", {}).items()})
     if spec.get("variants"):
         env["EDEN_NX2_HVF_CTL"] = str(rd / "hvf_ctl.txt")

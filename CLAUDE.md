@@ -43,7 +43,9 @@ build and what was tried: [TRACKER.md](TRACKER.md). What is wrong with it: [KNOW
    `docs/nx2/gpu-trace.md`. Whenever something other than the harness starts Lichii, say why.
 7. **Stop Lichii with `kill -9`**, as the harness does: `pkill -9 -f '[l]ichii.app/Contents/MacOS'`, or
    `harness.py lock break --reason "…"` for a lock holder. The Quit menu needs a confirm dialog and rewrites the config, and
-   SIGTERM is ignored while the GDB stub has the guest suspended.
+   SIGTERM is ignored while the GDB stub has the guest suspended. A killed Lichii can stay behind as an
+   "exiting" process (`ps` STAT `?Es`) that no signal reaches and that keeps its ports until the Mac restarts:
+   leave it, the harness boots round it ([tools/harness/README.md](tools/harness/README.md), "The ports").
 8. **Long commands run in the background** with a shell `timeout`; a build or a harness batch is never run in the
    foreground with a raised tool timeout. Emulator runs fail silently (a hung guest or a stuck stage neither exits
    nor logs an error): watch a background run stage by stage (boot line, title, save loaded, in game) instead of
