@@ -13,10 +13,10 @@ Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
  3 files changed, 31 insertions(+)
 
 diff --git a/src/core/core.cpp b/src/core/core.cpp
-index 2059447a6f..037a8200a0 100644
+index 09013b55f2..92fe36420d 100644
 --- a/src/core/core.cpp
 +++ b/src/core/core.cpp
-@@ -95,6 +95,14 @@ std::atomic<u64> g_nx2_present_count{};
+@@ -102,6 +102,14 @@ std::atomic<u64> g_nx2_present_count{};
  static_assert(std::atomic<u64>::is_always_lock_free);
  std::array<std::atomic<u64>, 4096> g_nx2_present_times_ns{};
  
@@ -31,7 +31,7 @@ index 2059447a6f..037a8200a0 100644
  void RecordGuestPresent() {
      const u64 present = g_nx2_present_count.fetch_add(1, std::memory_order_relaxed) + 1;
      const u64 present_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
-@@ -102,6 +110,18 @@ void RecordGuestPresent() {
+@@ -109,6 +117,18 @@ void RecordGuestPresent() {
                                 .count();
      g_nx2_present_times_ns[present % g_nx2_present_times_ns.size()].store(
          present_ns, std::memory_order_relaxed);
@@ -51,7 +51,7 @@ index 2059447a6f..037a8200a0 100644
  
  FileSys::VirtualFile GetGameFileFromPath(const FileSys::VirtualFilesystem& vfs,
 diff --git a/src/core/core.h b/src/core/core.h
-index e9804eaf60..e5080d7532 100644
+index f3c5c2477e..df5e46a2c8 100644
 --- a/src/core/core.h
 +++ b/src/core/core.h
 @@ -125,6 +125,11 @@ extern std::atomic<u64> g_nx2_present_count;
@@ -67,11 +67,11 @@ index e9804eaf60..e5080d7532 100644
  class CpuManager;
  class Debugger;
 diff --git a/src/core/debugger/nx2_debug_tools.cpp b/src/core/debugger/nx2_debug_tools.cpp
-index fc7287fe91..a8daf650f5 100644
+index b53a69725d..0914b47256 100644
 --- a/src/core/debugger/nx2_debug_tools.cpp
 +++ b/src/core/debugger/nx2_debug_tools.cpp
 @@ -567,6 +567,11 @@ json SpeedLimit(ToolState&, const json& params) {
-     return {{"previous", previous}, {"on", setting.GetValue()}};
+     return {{"previous", previous}, {"on", Settings::SpeedLimitEnabled()}};
  }
  
 +json JitClear(ToolState&, const json&) {
@@ -82,14 +82,14 @@ index fc7287fe91..a8daf650f5 100644
  json HostTiming(ToolState& state, const json& params) {
      auto& stats = state.system.CoreTiming().host_wait_stats;
      const bool previous = stats.load();
-@@ -775,6 +780,7 @@ Handlers MakeHandlers(const std::shared_ptr<ToolState>& state) {
+@@ -785,6 +790,7 @@ Handlers MakeHandlers(const std::shared_ptr<ToolState>& state) {
          {"trace_stop", handler(TraceStop)},
          {"trace_status", handler(TraceStatus)},
          {"speed_limit", handler(SpeedLimit)},
 +        {"jit_clear", handler(JitClear)},
          {"host_timing", handler(HostTiming)},
+         {"render_follower", handler(RenderFollower)},
          {"read_memory", handler(ReadMemory)},
-         {"search_memory", handler(SearchMemory)},
 -- 
 2.54.0 (Apple Git-157)
 

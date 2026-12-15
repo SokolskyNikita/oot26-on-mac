@@ -1,12 +1,16 @@
 # Why natively drawn foliage comes out white or in shards
 
 **Where this stands.** Both faults found here are fixed in the pinned build: the subgroup stages in
-`patches/moltenvk/0004-mesh-subgroup-stages-for-mesh-and-task-shaders-diagn.patch` and the NaN guard in
-`patches/lichii/0004-native-mesh-NaN-guard-for-unwritten-vertices.patch`. What this page leaves open (white shards,
-missing ground grass) was found later to be the mesh position output: SPIRV-Cross skips the Y flip and the depth
+`patches/moltenvk/0004-mesh-subgroup-stages-for-mesh-and-task-shaders-diagn.patch`, whose lines
+`patches/moltenvk/0013-mesh-subgroup-stages-as-MoltenVK-PR-2842-head-b93bde.patch` replaces with those of PR #2842's
+head `b93bdef3` (the same bits on Apple silicon), and the NaN guard in
+`patches/lichii/0003-native-mesh-NaN-guard-for-unwritten-vertices.patch`. What this page leaves open (white shards,
+missing ground grass) was found later to be the mesh position output: SPIRV-Cross skipped the Y flip and the depth
 fixup for a standalone mesh position (issue #2717), fixed by a text rewrite in
-`patches/moltenvk/0005-Merge-MoltenVK-PR-2897-paulpan05-batch-indirect-coun.patch`
-([mac-performance](../mac-performance/README.md), cause 4). The scratch folders named below (`shader-diff/`,
+`patches/moltenvk/0005-Merge-MoltenVK-PR-2897-paulpan05-batch-indirect-coun.patch`. SPIRV-Cross now does the Y flip
+itself (its PR #2757, in the pinned `41c2648c`) but not the depth fixup, so the rewrite adds the depth fixup always
+and the Y flip only when SPIRV-Cross did not (`patches/moltenvk/0014-…`;
+[mac-performance](../mac-performance/README.md), cause 4). The scratch folders named below (`shader-diff/`,
 `fallback/`, `tg-approaches/`), and the dumps and runs in them, were local and were not kept.
 
 Done 2026-11-16 on an Apple M4 Pro (Mac16,8) under macOS 27.0.1. The setup is Lichii#1970 with the per-shader mesh
@@ -218,8 +222,7 @@ equally in the all-emulated control.
    `MVKPhysicalDevice::populateSubgroupProperties` (`MVKDevice.mm:1531`), add `VK_SHADER_STAGE_MESH_BIT_EXT` when mesh
    shaders are offered (Apple7) and `VK_SHADER_STAGE_TASK_BIT_EXT` when task shaders are (Apple9), as in section 5.
    SPIRV-Cross already emits SIMD-group operations for mesh functions. This is the one change with a visible effect.
-   MoltenVK is deprecated and merges nothing, so it is a local patch on top of #2842 (in the pinned build). The PR's
-   author has since replied that mesh and task now report subgroup support.
+   The PR's head `b93bdef3` now reports subgroup support for mesh and task, and the pinned build uses its lines.
 2. **Lichii (Lichii#1970): never run a warp-cooperative mesh or task program natively without subgroups.** The
    scalar fallback in `emit_spirv_warp.cpp` is only valid if the guest warp has one thread, and a 32-thread mesh
    workgroup is one 32-lane guest warp. In `vk_pipeline_cache.cpp`, where the fallback decides native against
@@ -228,7 +231,8 @@ equally in the all-emulated control.
    Then a driver like today's MoltenVK gets a correct picture by emulation instead of a broken native one.
 3. **Lichii: the NaN-position guard for native mesh shaders too.** In `EmitMeshPrologue` (`emit_spirv_mesh.cpp`),
    move the "every vertex position starts as NaN" block out of `if (as_compute)`, as in
-   fix 2 above (now `patches/lichii/0004-…`). It costs 4 stores per vertex. It showed no visible effect
+   fix 2 above (now `patches/lichii/0003-…`, which on the pinned base adds the stores to the native path only:
+   upstream's compute path has its own helper). It costs 4 stores per vertex. It showed no visible effect
    here, but it removes a real difference from the emulated path, which Lichii added for stray triangles.
 4. **Found later:** what remained (white shards, haze, missing ground grass) is not in the mesh programs' code after 1
    and 3. It is the mesh position output (see the top of this page). The leads this page listed were: the native task

@@ -31,16 +31,17 @@ stock compare the pinned build with the same build minus one change, which is ho
 | Measure | Before | Pinned build | Before is | Source |
 | --- | --- | --- | --- | --- |
 | Frame time standing at the spawn | 39.4–39.6 ms (25 fps) | 16.5–18.9 ms (53–60 fps), by run and harness | stock | [mac-performance](research/mac-performance/README.md), [emulator-options](research/emulator-options/README.md) |
-| Frame time on the test walk | 29.2–30.0 ms | 18.9–23 ms (43–53 fps), by run and route | stock plus the open upstream pull requests | [path-to-60fps](research/path-to-60fps/README.md) |
+| Frame time on the test walk | 29.2–30.0 ms | 17.8–23 ms (43–56 fps), by run and route | stock plus the open upstream pull requests | [path-to-60fps](research/path-to-60fps/README.md) |
 | Worst frame on the walk | 312–645 ms, in 3 of 3 runs | 51–60 ms, no hitch in 3 of 3 runs | without the shared JIT cache | [shared-jit-cache](research/shared-jit-cache/README.md) |
 | Map load | 26.1–26.6 s | 21.8–23.6 s | without the shared JIT cache | same |
 | Memory | 23.0 GiB | 20.0 GiB | without the shared JIT cache | same |
 | Cold boot (empty Metal shader cache) | 455–483 s | 70.0–71.7 s | without MoltenVK #2901 and the slim texture classes | [emulator-options](research/emulator-options/README.md), [TRACKER.md](TRACKER.md) row 22 |
 | White specks on the Kokiri cave wall | 27 of 30 frames | 0 of 30 | without the cull-mode fix | [mesh-white-specks](research/mesh-white-specks/README.md) |
 
-The validation runs of the pinned build (2026-11-19, three runs, before the slim texture classes, which leave the
-GPU code byte-identical): walking 18.7 / 18.8 / 18.9 ms, standing after the walk 16.6 / 16.5 / 16.6 ms, boot to
-in-game 38.4 / 39.4 / 40.4 s.
+The pinned build against the build pinned before it (2026-12-15, Kokiri Forest, fixed route, mean of three
+alternating rounds): walking 17.82 ms p50 and 22.88 ms p95 against 18.34 and 23.76 ms, standing 16.65 against
+17.24 ms, load including boot 39.0 against 37.2 s, footprint 18.8 against 20.5 GB
+([port-to-current-lichii](research/port-to-current-lichii/README.md)).
 
 ![Standing frame time from stock Lichii build 228 to the pinned build](media/frame-time-steps.png)
 
@@ -50,12 +51,14 @@ More pictures, with the source of every number: [media/README.md](media/README.m
 
 What this is not, yet:
 
-- **Not a steady 60 fps.** Standing still it sits at the game's 60 fps step in the latest runs (medians of
-  16.5–16.6 ms); walking it does not (18.9–19.6 ms, with one frame in twenty over 26 ms).
+- **Not a steady 60 fps.** Standing still it sits at the game's 60 fps step in the latest runs (median
+  16.65 ms); walking it does not (17.8 ms median, with one frame in twenty over 22.9 ms, on 2026-12-15).
 - **Not native code execution.** The CPU side is the dynarmic recompiler with one code cache shared by the guest
-  cores. Lichii's Hypervisor backend loads twice as fast and walks faster, but 2 of 26 boots had a
-  corrupted picture; that work is stopped ([wip/hypervisor](wip/hypervisor/README.md)).
-- **Measured in one area.** Kokiri Forest, plus two walks in Gerudo Valley.
+  cores. The Hypervisor backend of Lichii PR #1970 loaded twice as fast and walked faster, but 2 of 26 boots had a
+  corrupted picture, and upstream's own backend hangs in this game; that work is stopped
+  ([wip/hypervisor](wip/hypervisor/README.md)).
+- **Measured mostly in one area.** Kokiri Forest, plus two walks in Gerudo Valley and, on 2026-12-15, short walks
+  in Hyrule Field, Gerudo Valley and Castle Town.
 - **Compared with an old baseline.** Lichii has shipped newer builds since 228; they are not measured here.
 
 ## The harness: the game as a test bench
@@ -114,14 +117,15 @@ rest of the tools are listed in [tools/](tools/README.md).
 
 ## What the pinned build is made of
 
-Lichii `nx2` at `d2ca32974d` (2026-11-19) and MoltenVK `main` at `5189f8de86ec`, each with a patch series from `patches/`.
-The pins are in [versions.lock](versions.lock).
+Lichii `nx2` at `4a95ffd493` (2026-12-14) and MoltenVK `main` at `5189f8de86ec`, each with a patch series from
+`patches/`. The pins are in [versions.lock](versions.lock); what each patch became on this base is in
+[research/port-to-current-lichii](research/port-to-current-lichii/README.md).
 
-| Part | Other people's open pull requests, merged in | Changes made here |
+| Part | Other people's work, merged in | Changes made here |
 | --- | --- | --- |
-| Lichii | [#1970](https://github.com/zortos293/Lichii/pull/1970) native Metal mesh shaders and Hypervisor backend (HyperCed), [#1902](https://github.com/zortos293/Lichii/pull/1902) (Terobyte) | size-based rule for which mesh shaders fall back to emulation; NaN guard; shuffle-free multiply for the game's upscaling network (output identical); CPU widening of 8-bit indices; list-indirect draws; shared JIT code cache on arm64, a port of [#2101](https://github.com/zortos293/Lichii/pull/2101) |
-| MoltenVK | [#2842](https://github.com/KhronosGroup/MoltenVK/pull/2842) and [#2843](https://github.com/KhronosGroup/MoltenVK/pull/2843) mesh shaders (dttdrv), [#2897](https://github.com/KhronosGroup/MoltenVK/pull/2897) (paulpan05), [#2901](https://github.com/KhronosGroup/MoltenVK/pull/2901) compile shaders on first use (frankea) | `maxPushDescriptors` 16; subgroup stages for mesh and task shaders; mesh position fix; keeping the Metal render encoder across barriers; cull mode applied to mesh draws; a frame profiler; an explicit pipeline cache id; slimmed texture classes in the Metal source of each shader library |
-| SPIRV-Cross | pinned at `98cbb7c0`, which has [#2721](https://github.com/KhronosGroup/SPIRV-Cross/pull/2721) (tksuoran) and [#2686](https://github.com/KhronosGroup/SPIRV-Cross/pull/2686) (dttdrv) | |
+| Lichii | the mesh and wall clock parts of [#1970](https://github.com/zortos293/Lichii/pull/1970) (HyperCed, open): emulation of mesh shaders over the threadgroup limit, the 64-bit shared exchange, the Apple arm64 wall clock. In the base: the upscaler's staged tensor multiply, list-indirect draws on MoltenVK, skipping unchanged uniform bank uploads | size-based rule for which mesh shaders fall back to emulation; NaN guard; CPU widening of 8-bit indices; shared JIT code cache on arm64, a port of [#2101](https://github.com/zortos293/Lichii/pull/2101); a switch that lets the GPU render thread run on MoltenVK (off); ten fetched libraries at their newest versions |
+| MoltenVK | [#2842](https://github.com/KhronosGroup/MoltenVK/pull/2842) and [#2843](https://github.com/KhronosGroup/MoltenVK/pull/2843) mesh shaders (dttdrv; the subgroup stages for mesh and task shaders as #2842's head `b93bdef3` has them), [#2897](https://github.com/KhronosGroup/MoltenVK/pull/2897) (paulpan05), [#2901](https://github.com/KhronosGroup/MoltenVK/pull/2901) compile shaders on first use (frankea) | `maxPushDescriptors` 16; the depth fixup for mesh positions; keeping the Metal render encoder across barriers; cull mode applied to mesh draws; a frame profiler; an explicit pipeline cache id; slimmed texture classes in the Metal source of each shader library; SPIRV-Headers, SPIRV-Tools and cereal at their heads of 2026-12-15 |
+| SPIRV-Cross | pinned at `41c2648c` (2026-12-04), which has [#2721](https://github.com/KhronosGroup/SPIRV-Cross/pull/2721) (tksuoran), [#2686](https://github.com/KhronosGroup/SPIRV-Cross/pull/2686) (dttdrv) and the mesh position Y flip of [#2757](https://github.com/KhronosGroup/SPIRV-Cross/pull/2757) | |
 
 Every change, with its measured effect and evidence, is a row in [TRACKER.md](TRACKER.md), next to what was tried
 and not adopted and what is worth doing next. What is wrong, or may be wrong, with the build as pinned is in

@@ -24,7 +24,7 @@ class TestApps(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(); root = Path(self.tmp.name)
         self.uc, self.apps = root / "C", root / "test-apps"; self.uc.mkdir()
         self.pinned = root / "build/app/lichii.app"
-        (self.pinned / "Contents/MacOS").mkdir(parents=True); (self.pinned / "Contents/Frameworks").mkdir()
+        (self.pinned / "Contents/MacOS").mkdir(parents=True); (self.pinned / "Contents/Frameworks").mkdir(); (self.pinned / "Contents/Resources").mkdir()
         (self.pinned / "Contents/MacOS/lichii").write_bytes(b"pinned binary")
         (self.pinned / "Contents/Frameworks/libMoltenVK.dylib").write_bytes(b"...04ac9bef...")
         with open(self.pinned / "Contents/Info.plist", "wb") as f:
@@ -82,7 +82,7 @@ class TestApps(unittest.TestCase):
         self.assertEqual(ta.ensure("play", **kw)[1], "remade")
         self.assertEqual((app / "Contents/Frameworks/libMoltenVK.dylib").read_bytes(), b"a new MoltenVK 04ac9bef")
         self.assertEqual(mc.bundle_id(app), mc.LICHII_ID + ".play"); self.assertTrue(own.exists())
-        (self.pinned / "Contents/MacOS/nx2_switches.txt").write_text("A=1")   # a file the copy lacks
+        (self.pinned / "Contents/Resources/nx2_switches.txt").write_text("A=1")   # a file the copy lacks
         self.assertEqual(ta.ensure("play", **kw)[1], "remade")
 
     def test_ensure_leaves_an_app_with_its_own_binaries(self):

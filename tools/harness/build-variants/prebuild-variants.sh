@@ -74,7 +74,7 @@ build_variant() {
   mkdir -p "$HERE/app-$v"; rm -rf "$app"
   ditto "$HERE/lichii/build/release-$v/bin/lichii.app" "$app" &&
   cp -p "$HERE/moltenvk/build-$v/MoltenVK/libMoltenVK.1.4.3.dylib" "$app/Contents/Frameworks/libMoltenVK.dylib" &&
-  cp "$HERE/app-practice/lichii.app/Contents/MacOS/nx2_switches.txt" "$app/Contents/MacOS/" &&
+  cp "$HERE/app-practice/lichii.app/Contents/Resources/nx2_switches.txt" "$app/Contents/Resources/" &&
   codesign --force --sign - --preserve-metadata=entitlements "$app" > /dev/null 2>&1
   log "$v: assembled $app (hypervisor entitlement: $(codesign -d --entitlements - "$app" 2>&1 | grep -c hypervisor))"
 }

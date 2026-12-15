@@ -91,12 +91,13 @@ change that touches shader translation also needs a new `MOLTENVK_CACHE_ID`. `./
 app in `/Applications` changes; it ends with a warm-up boot (`tools/harness/harness.py warm`), which is also the step to
 run by hand after a macOS update, so that the cold boot is not a measured one.
 
-`./build.sh app` does not reproduce the installed app byte for byte: the Mac's compiler changed after the
-2026-11-19 build, and a rebuilt Lichii differs in about 2 % of its code bytes. The installed app is the 2026-11-19
-Lichii binary plus the MoltenVK library with patch 0012. To change only MoltenVK, copy the installed app, replace
-`Contents/Frameworks/libMoltenVK.dylib` (ad-hoc signed), then `./build.sh install`. Compare the binary's checksum
-with `/Applications` before trusting `build/app`, and check the Lichii build tree was built from the pinned
-commit.
+`./build.sh app` does not reproduce the installed app byte for byte. The installed binaries (2026-12-15) were built
+from trees identical to the pinned ones, but on working branches with other commit ids: Lichii's window title and
+log say `78c2f65ff2-final`, where a build from `patches/` says `e7ff5a9340-gold` (`versions.lock`). To change only
+MoltenVK, copy the installed app, replace `Contents/Frameworks/libMoltenVK.dylib` (ad-hoc signed), then
+`./build.sh install`. Compare the binary's checksum with `/Applications` (`GOLD_LICHII_SHA1` and
+`GOLD_MOLTENVK_SHA1` in `versions.lock`) before trusting `build/app`, and check the Lichii build tree was built from
+the pinned commit.
 
 ## Where things go
 

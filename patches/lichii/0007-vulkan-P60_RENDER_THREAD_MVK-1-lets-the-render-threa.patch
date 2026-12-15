@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Nikita Sokolsky <sokolx@gmail.com>
+Date: Tue, 15 Dec 2026 03:34:43 -0800
+Subject: [PATCH] vulkan: P60_RENDER_THREAD_MVK=1 lets the render thread run on
+ MoltenVK
+
+Upstream refuses the GPU render thread on MoltenVK (Scheduler::DeviceSupportsRenderFollower). With the switch it
+runs; without it nothing changes.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ src/video_core/renderer_vulkan/vk_scheduler.cpp | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/src/video_core/renderer_vulkan/vk_scheduler.cpp b/src/video_core/renderer_vulkan/vk_scheduler.cpp
+index 116a644f0c..205c9b474f 100644
+--- a/src/video_core/renderer_vulkan/vk_scheduler.cpp
++++ b/src/video_core/renderer_vulkan/vk_scheduler.cpp
+@@ -121,7 +121,9 @@ void Scheduler::CommandChunk::ExecuteAll(vk::CommandBuffer cmdbuf) {
+ }
+ 
+ bool Scheduler::DeviceSupportsRenderFollower(const Device& device) {
+-    return device.GetDriverID() != VK_DRIVER_ID_AMD_PROPRIETARY && !device.IsMoltenVK() &&
++    // Experiment (P60_RENDER_THREAD_MVK=1): let the render thread run on MoltenVK, which upstream excludes.
++    static const bool p60_mvk = std::getenv("P60_RENDER_THREAD_MVK") != nullptr;
++    return device.GetDriverID() != VK_DRIVER_ID_AMD_PROPRIETARY && (p60_mvk || !device.IsMoltenVK()) &&
+            device.IsHostQueryResetSupported();
+ }
+ 
+-- 
+2.54.0 (Apple Git-157)
+

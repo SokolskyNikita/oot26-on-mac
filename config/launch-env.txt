@@ -3,8 +3,3 @@
 
 # Keep macOS from moving a hidden or covered emulator window to the efficiency cores (frame times of 50-60 ms).
 MVK_P60_NO_APPNAP=1
-
-# Bilinear stand-in for the game's upscaling network (softer picture). Off: measured on 2026-11-19 it is no faster
-# now that the network's multiply is shuffle-free (walking 19.0 ms against 19.1 ms, three runs each).
-#EDEN_NX2_DLSS_REPLACEMENT=fsr
-#P60_OOT_BILINEAR=1

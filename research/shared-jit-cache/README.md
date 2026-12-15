@@ -5,21 +5,22 @@ ported to dynarmic's arm64 backend, which Lichii uses on Apple silicon. The six 
 into one cache instead of once each into six private 128 MiB caches, and that cache can be larger than 128 MiB.
 
 **State:** in the pinned build since 2026-11-18, switched on with `EDEN_NX2_SHARED_JIT_CACHE=512` in the app's
-`Contents/MacOS/nx2_switches.txt` (from [`config/nx2_switches.append.txt`](../../config/README.md)). Deleting that
+`Contents/Resources/nx2_switches.txt` (from [`config/nx2_switches.append.txt`](../../config/README.md)). Deleting that
 line returns to private caches without a rebuild. Measured on an Apple M4 Pro (Mac16,8) under macOS 27.0.1, Kokiri
 Forest, 1x, handheld. Run folders named `ab-<date>-<time>` are local run data and are not tracked.
 
 | Where | What |
 | --- | --- |
-| `patches/lichii/0007-dynarmic-arm64-one-A64-code-cache-shared-by-a-proces.patch` | The port as it is in the pinned build, with the review fixes |
-| `patches/lichii/0006-core-JIT-invalidation-entry-points-for-the-debug-too.patch` | The System-level JIT invalidation calls the port needs, and the debug server's `jit_clear` |
+| `patches/lichii/0006-dynarmic-arm64-one-A64-code-cache-shared-by-a-proces.patch` | The port as it is in the pinned build, with the review fixes and the tests, on Lichii `nx2` `4a95ffd493` |
+| `patches/lichii/0004-core-JIT-invalidation-entry-points-for-the-debug-too.patch` | The System-level JIT invalidation calls the port needs, and the debug server's `jit_clear` |
 | `patches/upstream/dynarmic-pr2101-tree-shared-jit-cache-with-tests.patch` | The same work against the PR #2101 tree (`f27f16c247`), with the tests and the JIT replay test |
 | [`tools/jit-cache/`](../../tools/jit-cache/README.md) | Test build steps and run specs; the readers of the cache's diagnostics are in [`tools/diag/`](../../tools/diag/README.md) |
 
 ## Why the Mac needs more than the PR
 
 The PR makes the x86-64 emitter stop baking per-core values into code and puts a lock around one shared block map.
-The arm64 backend needs that and three more things:
+Upstream `nx2` has since taken an x64 shared cache itself (commit `8ff6f22848`, a port of PR #3166), still x86-64
+only. The arm64 backend needs that and three more things:
 
 1. **A cache over 128 MiB.** An arm64 direct branch reaches ±128 MiB, so the backend asserted the cache was no larger.
    One shared 128 MiB cache would fill sooner than six private ones, so sharing only helps with a larger cache.
@@ -51,6 +52,11 @@ The arm64 backend needs that and three more things:
   128 MiB goes through a per-region veneer (`LDR X16, literal; BR X16`); with no room left the link stays unlinked
   (counted in `far_link_veneers` / `unlinked_far_links`). Sizes are rounded down to whole regions (a 129–255 MiB
   setting crashed before that fix, see the review).
+- **On upstream's code (the pinned patch).** The port uses upstream's code-page cache and invalidation generation
+  counters (with a shared cache, a core's counter is the process-wide one, as on x64) and upstream's
+  `fastmem_faults` counter, and extends upstream's x86-64-only hooks, `MakeSharedCodeCache` among them, to arm64. A
+  block's links are kept in upstream's compacted arm64 block metadata (#2904): its flat relocation list, with the
+  return-stack literal recorded as one of its entries.
 - **Lichii side.** `KProcess` creates the shared cache; `ArmDynarmic64::MakeJit` uses it when
   `EDEN_NX2_SHARED_JIT_CACHE=<MiB>` is set (128–2048), not with Paranoid accuracy or a debugger attached. Without the
   variable, each core gets a private cache through the same code path.
@@ -60,14 +66,19 @@ The arm64 backend needs that and three more things:
   (`DYNARMIC_JIT_REPLAY=<trace> ./dynarmic_tests "[jit_replay]"`, test source `tests/A64/jit_cache_replay.cpp` in the
   PR #2101 tree).
 
-## Tests (in the PR #2101 tree, build folders `build/jit` and `build/tsan`)
+## Tests
+
+On the pinned base `4a95ffd493` (2026-12-15), with the tests the pinned patch carries: `dynarmic_tests` 151 cases,
+0 failed; `jit_shared_cache_tests` 7 cases, 0 failed. The results below are from the PR #2101 tree (build folders
+`build/jit` and `build/tsan`), where the work was developed:
 
 - `dynarmic_tests`: 146 cases pass (2 new), also with 2 and 4 MiB test regions (`DYNARMIC_ARM64_REGION_SIZE`).
 - `jit_shared_cache_tests` (the PR's test, now on arm64) plus new cases: cores on one cache with an invalidating,
   clearing writer; veneers across regions; fastmem faults in each other's blocks (≥12,000 recompiles); hidden
   `[jit_large_cache]` (384 MiB, 322 MiB of code over three regions, 16 veneers). All pass; ThreadSanitizer: 0 reports
   (it sees the C++ side only, not emitted code). The tests caught one real race (a block visible before fully linked),
-  fixed. The game build's dynarmic files equal the tested ones except two test-only debug hooks.
+  fixed. The game build of that time had the same dynarmic files as the tested tree except two test-only debug
+  hooks.
 
 How to build and run them: [`tools/jit-cache`](../../tools/jit-cache/README.md).
 

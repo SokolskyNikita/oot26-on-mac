@@ -1,13 +1,15 @@
 # KI-31: the fence thread and the GPU back thread deadlock
 
-The pinned build (`gold-a1ee50a6ef`) can freeze for good: no more frames, the window stays up, the log repeats
-`WaitSubmitted: Waited N s for the GPU thread to submit tick T` every 2 s with the same tick. Two threads wait for
-each other. The code is upstream Lichii's as pinned; upstream fixed it on 2026-11-29 (PR #2536), after our base. The
-fix is not in the pinned build.
+The build pinned until 2026-12-15 (`gold-a1ee50a6ef`, Lichii `nx2` `d2ca32974d` with 7 patches) could freeze for
+good: no more frames, the window stays up, the log repeats `WaitSubmitted: Waited N s for the GPU thread to submit
+tick T` every 2 s with the same tick. Two threads wait for each other. The code is upstream Lichii's; upstream fixed
+it on 2026-11-29 (PR #2536). The pinned build since 2026-12-15 is on `nx2` `4a95ffd493`, which contains that fix and
+#3294 (a second deadlock fix under the buffer cache lock), so the hang is expected to be gone. That is not verified:
+no boots that spawn actors have been run on it (next step).
 
 ## The cycle
 
-Read in the pinned source (`build/src/lichii`, commit `a1ee50a6ef`) and matched against three stack samples of hung
+Read in the series on `d2ca32974d` (commit `a1ee50a6ef`) and matched against three stack samples of hung
 processes ([stacks.txt](stacks.txt)).
 
 | Thread | Holds | Waits for |
@@ -47,11 +49,12 @@ follows from every other thread's stack being idle or in one of the waits above.
 ## Whose code
 
 Upstream's. `DeferFlush` and `WaitSubmitted` came with upstream #2006, early read downloads and
-`FinishReadDownloads` with #1028 and its follow-ups; all are in the base `d2ca32974d`. Our series changes none of
+`FinishReadDownloads` with #1028 and its follow-ups; all are in the base `d2ca32974d`. That series changed none of
 the functions in the cycle: its diff against the base in `fence_manager.h`, `memory_manager.cpp` and
 `vk_fence_manager.cpp` is empty; in `vk_scheduler.cpp`, `gpu_split.cpp` and `vk_buffer_cache.cpp` it adds trace
-events, an upload barrier and per-submission buffer usage tracking; in `buffer_cache.h` only the native uniform
-bank shadows of `lichii/0003`.
+events, an upload barrier and per-submission buffer usage tracking (from PR #1970); in `buffer_cache.h` only the
+native uniform bank shadows of PR #1902. The series on `4a95ffd493` carries neither the barrier and tracking nor
+PR #1902.
 
 ## Upstream
 
@@ -59,12 +62,9 @@ Fixed by Lichii PR #2536, "video_core: don't wait for unfinished reads while pop
 2026-11-29 as `9701b9ca2d`). Its description names this cycle, found in Kirby Air Riders with thread stacks. The fix
 is 11 lines: a thread-local flag set by the fence thread around its texture and buffer pops, and
 `FinishReadDownloads` then skips read downloads the host GPU has not finished. Those are newer than the fence and
-still land when the guest reads the memory. Upstream's `nx2` still carries it unchanged (2026-12-14).
-
-[lichii-pr2536-fence-pop-finished-reads.patch](lichii-pr2536-fence-pop-finished-reads.patch) is that commit. On the
-pinned tree `git apply --check` accepts it, and `vk_rasterizer.cpp` passes a syntax-only compile against the three
-patched headers (the build tree's own compile command with a file overlay). No app was built with it and nothing
-was run.
+still land when the guest reads the memory. It is in the pinned base `4a95ffd493`.
+[lichii-pr2536-fence-pop-finished-reads.patch](lichii-pr2536-fence-pop-finished-reads.patch) is that commit as a
+patch.
 
 ## When it happens
 
@@ -105,9 +105,8 @@ not shown to be this one: its log has no `WaitSubmitted` warning, and the GPU th
 
 ## Next step
 
-Take #2536 into the series as `lichii/0008` (a fix to the current series, not a new base), following "Changing the
-pinned build" in [../../CLAUDE.md](../../CLAUDE.md). The test: a test app with the patch in a private root, booted
-through the script that hangs 10 times in 35 (a held game, a warp, three enemy spawns); 15 clean boots in a row
-would happen by chance less than once in a hundred at that rate.
+Show that the pinned build no longer hangs: boot it through the script that hung 10 times in 35 on the build before
+(a held game, a warp, three enemy spawns); 15 clean boots in a row would happen by chance less than once in a
+hundred at that rate. If they are clean, KI-31 moves to "Fixed" in [../../KNOWN-ISSUES.md](../../KNOWN-ISSUES.md).
 
 Local, not tracked: `local/` holds the three full samples.

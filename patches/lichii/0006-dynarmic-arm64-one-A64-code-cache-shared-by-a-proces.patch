@@ -8,17 +8,32 @@ Port of Lichii PR #2101 (x64) to the arm64 backend, with the fault-handling chan
 review fixes (clear-wait honours pause and quit; invalidations de-duplicated). Switched on with
 EDEN_NX2_SHARED_JIT_CACHE=<MiB>, a multiple of 128.
 
+On upstream's shared-cache interface (#3166) and compact arm64 block metadata (#2904):
+
+- Frontend: upstream's code-page cache and generation counters are used as they are. With a shared cache an arm64
+  core's code_generation points at g_code_invalidations, as on x64; the guards around it and around the
+  MakeSharedCodeCache call in KProcess now include arm64.
+- MakeSharedCodeCache keeps upstream's contract on arm64: nullptr where writing code makes the whole buffer
+  non-executable (W^X by mprotect; not Apple, whose MAP_JIT write permission is per thread).
+- Counters: one fastmem_faults, upstream's field, now also counted on arm64.
+- Backend: a block's links are upstream's flat BlockRelocation list (the target is in the entry). The literal of a
+  return-stack link is recorded as such an entry when it is emitted after the block. Emit returns the entry point
+  and keeps the block's data in block_infos; block_references is upstream's vector.
+- Tests: jit_shared_cache_tests is built on arm64 too, with the arm64 cases (veneers, fastmem faults in each
+  other's blocks, clear-wait, de-duplicated invalidations); dynarmic_tests gains the block table and trace replay
+  cases.
+
 Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
 ---
- src/core/arm/dynarmic/arm_dynarmic_64.cpp     |  93 ++-
- src/core/arm/dynarmic/arm_dynarmic_64.h       |  11 +-
- src/core/hle/kernel/k_process.cpp             |   9 +-
+ src/core/arm/dynarmic/arm_dynarmic_64.cpp     |  74 ++-
+ src/core/arm/dynarmic/arm_dynarmic_64.h       |   1 +
+ src/core/hle/kernel/k_process.cpp             |   2 +-
  .../backend/arm64/a32_address_space.cpp       |   2 -
  .../backend/arm64/a64_address_space.cpp       | 217 +++----
  .../backend/arm64/a64_address_space.h         |  43 +-
- .../dynarmic/backend/arm64/a64_interface.cpp  | 550 ++++++++++++++++--
+ .../dynarmic/backend/arm64/a64_interface.cpp  | 560 ++++++++++++++++--
  .../src/dynarmic/backend/arm64/a64_jitstate.h |   7 +
- .../dynarmic/backend/arm64/address_space.cpp  | 320 +++++++---
+ .../dynarmic/backend/arm64/address_space.cpp  | 319 +++++++---
  .../dynarmic/backend/arm64/address_space.h    |  61 +-
  .../src/dynarmic/backend/arm64/block_table.h  | 161 +++++
  .../src/dynarmic/backend/arm64/emit_arm64.cpp |  17 +-
@@ -26,16 +41,23 @@ Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
  .../dynarmic/backend/arm64/emit_arm64_a64.cpp |   6 +-
  .../src/dynarmic/backend/arm64/jit_trace.h    |  81 +++
  src/dynarmic/src/dynarmic/common/atomic.h     |   8 +
- src/dynarmic/src/dynarmic/interface/A64/a64.h |  12 +
+ src/dynarmic/src/dynarmic/interface/A64/a64.h |  11 +-
  .../src/dynarmic/interface/A64/config.h       |  28 +-
+ src/dynarmic/tests/A64/block_table.cpp        | 102 ++++
+ src/dynarmic/tests/A64/jit_cache_replay.cpp   | 309 ++++++++++
+ src/dynarmic/tests/CMakeLists.txt             |   2 +
+ src/tests/CMakeLists.txt                      |   4 +-
+ src/tests/core/jit_shared_cache.cpp           | 535 ++++++++++++++++-
  src/video_core/nx2_stutter_trace.cpp          |  24 +-
  src/video_core/nx2_stutter_trace.h            |  18 +
- 20 files changed, 1385 insertions(+), 285 deletions(-)
+ 25 files changed, 2299 insertions(+), 295 deletions(-)
  create mode 100644 src/dynarmic/src/dynarmic/backend/arm64/block_table.h
  create mode 100644 src/dynarmic/src/dynarmic/backend/arm64/jit_trace.h
+ create mode 100644 src/dynarmic/tests/A64/block_table.cpp
+ create mode 100644 src/dynarmic/tests/A64/jit_cache_replay.cpp
 
 diff --git a/src/core/arm/dynarmic/arm_dynarmic_64.cpp b/src/core/arm/dynarmic/arm_dynarmic_64.cpp
-index 655cde6d3f..ffbeed5121 100644
+index e7268d5944..b2297d38c3 100644
 --- a/src/core/arm/dynarmic/arm_dynarmic_64.cpp
 +++ b/src/core/arm/dynarmic/arm_dynarmic_64.cpp
 @@ -3,6 +3,7 @@
@@ -54,16 +76,16 @@ index 655cde6d3f..ffbeed5121 100644
  #include "core/arm/dynarmic/dynarmic_exclusive_monitor.h"
  #include "core/arm/dynarmic/window_trace.h"
  #include "core/core_timing.h"
-@@ -31,6 +33,8 @@ namespace {
+@@ -31,7 +33,7 @@ namespace {
  std::array<Dynarmic::A64::UserConfig::Counters, Hardware::NUM_CPU_CORES> g_jit_counters{};
  // EDEN_NX2_STUTTER_TRACE: each core's counters already added to the stutter trace.
  std::array<Dynarmic::A64::UserConfig::Counters, Hardware::NUM_CPU_CORES> g_jit_traced{};
-+// Code invalidations of any core: each core's cached code page is stale after one.
-+std::atomic<u64> g_code_invalidations{0};
- 
- void TraceJit(size_t core) {
-     const auto& now = g_jit_counters[core];
-@@ -49,9 +53,43 @@ void TraceJit(size_t core) {
+-#ifdef ARCHITECTURE_x86_64
++#if defined(ARCHITECTURE_x86_64) || defined(ARCHITECTURE_arm64)
+ // A core sharing emitted code must refetch its cached code page after another core invalidates it.
+ std::atomic<u64> g_code_invalidations{1};
+ #endif
+@@ -54,9 +56,43 @@ void TraceJit(size_t core) {
              .invalidated = now.blocks_invalidated - traced.blocks_invalidated,
              .invalidated_bytes = now.invalidated_bytes - traced.invalidated_bytes,
              .fastmem_recompiles = now.fastmem_recompiles - traced.fastmem_recompiles,
@@ -107,34 +129,10 @@ index 655cde6d3f..ffbeed5121 100644
  }
  } // Anonymous namespace
  
-@@ -91,11 +129,11 @@ std::optional<u32> DynarmicCallbacks64::MemoryReadCode(u64 vaddr) {
-     if (!m_memory.IsValidVirtualAddressRange(vaddr, sizeof(u32)))
-         return std::nullopt;
-     auto const aligned_vaddr = vaddr & ~Core::Memory::LICHII_PAGEMASK;
--    const u32 generation = code_generation.load(std::memory_order_acquire);
--    if (last_code_addr != aligned_vaddr || cached_code_generation != generation) {
-+    const u64 invalidations = g_code_invalidations.load(std::memory_order_acquire);
-+    if (last_code_addr != aligned_vaddr || code_invalidations != invalidations) {
-         m_memory.ReadBlock(aligned_vaddr, &cached_code_page, sizeof(cached_code_page));
-         last_code_addr = aligned_vaddr;
--        cached_code_generation = generation;
-+        code_invalidations = invalidations;
+@@ -594,20 +630,50 @@ void ArmDynarmic64::MakeJit(Common::PageTable* page_table, std::size_t address_s
+             m_cb->code_generation = &g_code_invalidations;
+         }
      }
-     const u32 instruction = cached_code_page.inst[(vaddr & Core::Memory::LICHII_PAGEMASK) / sizeof(u32)];
-     if (WindowTrace::Enabled() && m_process->GetProgramId() == WindowTrace::ProgramId) {
-@@ -543,21 +581,57 @@ void ArmDynarmic64::MakeJit(Common::PageTable* page_table, std::size_t address_s
-         // address: the CPU's return predictor predicts guest returns instead of one shared
-         // indirect jump through the return stack buffer (multicore only, no cycle counter).
-         config.host_call_return = !config.enable_cycle_counting;
-+        // One code cache for all cores of the process: a block is compiled once, not per core
-+        // (72-74% of the six caches' code was duplicated in Ocarina of Time). 1 GiB of address
-+        // space, committed as used.
-+        if (m_shared_code_cache && config.host_call_return && page_table &&
-+            !config.check_halt_on_memory_access) {
-+            config.shared_code_cache = m_shared_code_cache;
-+            config.code_cache_size = std::uint32_t(1_GiB);
-+        }
-+    }
 +#elif defined(ARCHITECTURE_arm64)
 +    // One code cache for all cores of the process, as on x86-64. Off unless
 +    // EDEN_NX2_SHARED_JIT_CACHE=<MiB> is set (128 to 2048) until it is measured in a game.
@@ -150,8 +148,10 @@ index 655cde6d3f..ffbeed5121 100644
 +        if (shared_mib != 0) {
 +            config.shared_code_cache = m_shared_code_cache;
 +            config.code_cache_size = shared_mib * std::uint32_t(1_MiB);
++            // As on x86-64: an invalidation on any core makes every core refetch its code pages.
++            m_cb->code_generation = &g_code_invalidations;
 +        }
-     }
++    }
  #endif
      m_jit.emplace(config);
  }
@@ -183,66 +183,11 @@ index 655cde6d3f..ffbeed5121 100644
          return TranslateHaltReason(hr);
      }
      namespace Stats = Kernel::Nx2ThreadStats;
-@@ -609,10 +683,11 @@ void ArmDynarmic64::RewindBreakpointInstruction() {
-     this->SetContext(m_breakpoint_context);
- }
- 
--ArmDynarmic64::ArmDynarmic64(System& system, bool uses_wall_clock, Kernel::KProcess* process, DynarmicExclusiveMonitor& exclusive_monitor, std::size_t core_index)
-+ArmDynarmic64::ArmDynarmic64(System& system, bool uses_wall_clock, Kernel::KProcess* process, DynarmicExclusiveMonitor& exclusive_monitor, std::size_t core_index, std::shared_ptr<Dynarmic::A64::SharedCodeCache> shared_code_cache)
-     : ArmInterface{uses_wall_clock}, m_system{system}, m_exclusive_monitor{exclusive_monitor}
-     , m_cb(std::in_place, *this, process)
-     , m_core_index{core_index}
-+    , m_shared_code_cache{std::move(shared_code_cache)}
- {
-     auto& page_table = process->GetPageTable().GetBasePageTable();
-     auto& page_table_impl = page_table.GetImpl();
-@@ -666,7 +741,7 @@ void ArmDynarmic64::SignalInterrupt(Kernel::KThread* thread) {
- }
- 
- void ArmDynarmic64::ClearInstructionCache() {
--    m_cb->code_generation.fetch_add(1, std::memory_order_release);
-+    g_code_invalidations.fetch_add(1, std::memory_order_release);
-     m_jit->ClearCache();
- }
- 
-@@ -674,7 +749,7 @@ void ArmDynarmic64::InvalidateCacheRange(u64 addr, std::size_t size) {
-     // Drop the cached code page too: blocks recompiled after the invalidation would
-     // otherwise still decode the old instructions (e.g. a gdbstub breakpoint written
-     // into or removed from that page).
--    m_cb->code_generation.fetch_add(1, std::memory_order_release);
-+    g_code_invalidations.fetch_add(1, std::memory_order_release);
-     m_jit->InvalidateCacheRange(addr, size);
- }
- 
 diff --git a/src/core/arm/dynarmic/arm_dynarmic_64.h b/src/core/arm/dynarmic/arm_dynarmic_64.h
-index 443bc659b5..f5b676e043 100644
+index bf656aeeee..e5ecf7be72 100644
 --- a/src/core/arm/dynarmic/arm_dynarmic_64.h
 +++ b/src/core/arm/dynarmic/arm_dynarmic_64.h
-@@ -64,8 +64,9 @@ public:
- 
-     Dynarmic::CodePage cached_code_page;
-     u64 last_code_addr = u64(-1);
--    u32 cached_code_generation = 0;
--    std::atomic<u32> code_generation{0};
-+    /// g_code_invalidations when cached_code_page was read: with a shared code cache, a core
-+    /// may translate code another core invalidated.
-+    u64 code_invalidations = 0;
-     ArmDynarmic64& m_parent;
-     Core::Memory::Memory& m_memory;
-     u64 m_tpidrro_el0{};
-@@ -81,8 +82,10 @@ public:
- 
- class ArmDynarmic64 final : public ArmInterface {
- public:
-+    /// `shared_code_cache`: the process's cores share one JIT code cache, where supported.
-     ArmDynarmic64(System& system, bool uses_wall_clock, Kernel::KProcess* process,
--                  DynarmicExclusiveMonitor& exclusive_monitor, std::size_t core_index);
-+                  DynarmicExclusiveMonitor& exclusive_monitor, std::size_t core_index,
-+                  std::shared_ptr<Dynarmic::A64::SharedCodeCache> shared_code_cache = {});
-     ~ArmDynarmic64() override;
- 
-     Architecture GetArchitecture() const override {
-@@ -102,6 +105,7 @@ public:
+@@ -110,6 +110,7 @@ public:
  
      void SignalInterrupt(Kernel::KThread* thread) override;
      void ClearInstructionCache() override;
@@ -250,37 +195,19 @@ index 443bc659b5..f5b676e043 100644
      void InvalidateCacheRange(u64 addr, std::size_t size) override;
  
  protected:
-@@ -118,6 +122,7 @@ private:
-     void MakeJit(Common::PageTable* page_table, std::size_t address_space_bits);
-     std::optional<DynarmicCallbacks64> m_cb{};
-     std::size_t m_core_index{};
-+    std::shared_ptr<Dynarmic::A64::SharedCodeCache> m_shared_code_cache;
- 
-     std::optional<Dynarmic::A64::Jit> m_jit{};
- 
 diff --git a/src/core/hle/kernel/k_process.cpp b/src/core/hle/kernel/k_process.cpp
-index 0bf9c76b14..9ad9a6f460 100644
+index ef37dd6010..62a252176b 100644
 --- a/src/core/hle/kernel/k_process.cpp
 +++ b/src/core/hle/kernel/k_process.cpp
-@@ -1329,10 +1329,17 @@ void KProcess::InitializeInterfaces(KernelCore& kernel) {
-     } else
- #endif
+@@ -1357,7 +1357,7 @@ void KProcess::InitializeInterfaces(KernelCore& kernel) {
          if (this->Is64Bit()) {
-+        // One JIT code cache for all cores; MakeJit falls back to a cache per core where it can't.
-+        std::shared_ptr<Dynarmic::A64::SharedCodeCache> code_cache;
+         // One JIT code cache for all cores; MakeJit falls back to a cache per core where it can't.
+         std::shared_ptr<Dynarmic::A64::SharedCodeCache> code_cache;
+-#ifdef ARCHITECTURE_x86_64
 +#if defined(ARCHITECTURE_x86_64) || defined(ARCHITECTURE_arm64)
-+        if (kernel.IsMulticore()) {
-+            code_cache = Dynarmic::A64::MakeSharedCodeCache();
-+        }
-+#endif
-         for (size_t i = 0; i < Core::Hardware::NUM_CPU_CORES; i++) {
-             m_arm_interfaces[i] = std::make_unique<Core::ArmDynarmic64>(
-                 kernel.System(), kernel.IsMulticore(), this,
--                static_cast<Core::DynarmicExclusiveMonitor&>(*m_exclusive_monitor), i);
-+                static_cast<Core::DynarmicExclusiveMonitor&>(*m_exclusive_monitor), i, code_cache);
+         if (kernel.IsMulticore()) {
+             code_cache = Dynarmic::A64::MakeSharedCodeCache();
          }
-     } else {
-         for (size_t i = 0; i < Core::Hardware::NUM_CPU_CORES; i++) {
 diff --git a/src/dynarmic/src/dynarmic/backend/arm64/a32_address_space.cpp b/src/dynarmic/src/dynarmic/backend/arm64/a32_address_space.cpp
 index ae3e69239c..2a0e094fcb 100644
 --- a/src/dynarmic/src/dynarmic/backend/arm64/a32_address_space.cpp
@@ -829,7 +756,7 @@ index c05f688d1e..77d198601a 100644
          .check_halt_on_memory_access = conf.check_halt_on_memory_access,
  
 diff --git a/src/dynarmic/src/dynarmic/backend/arm64/a64_address_space.h b/src/dynarmic/src/dynarmic/backend/arm64/a64_address_space.h
-index 512894fdce..cc41a0d3f8 100644
+index 512894fdce..48936a5f90 100644
 --- a/src/dynarmic/src/dynarmic/backend/arm64/a64_address_space.h
 +++ b/src/dynarmic/src/dynarmic/backend/arm64/a64_address_space.h
 @@ -8,30 +8,63 @@
@@ -867,7 +794,7 @@ index 512894fdce..cc41a0d3f8 100644
  
 -    void EmitPrelude();
 +    using AddressSpace::PrepareSpace;
-+    EmittedBlockInfo EmitBlock(IR::Block block) {
++    CodePtr EmitBlock(IR::Block block) {
 +        return Emit(std::move(block));
 +    }
 +    HaltReason RunCode(CodePtr entry_point, A64JitState& jit_state, volatile u32* halt_reason) {
@@ -902,10 +829,10 @@ index 512894fdce..cc41a0d3f8 100644
  };
  
 diff --git a/src/dynarmic/src/dynarmic/backend/arm64/a64_interface.cpp b/src/dynarmic/src/dynarmic/backend/arm64/a64_interface.cpp
-index 54b36850e3..c4b3a9f167 100644
+index 666978265b..9c5178a4f9 100644
 --- a/src/dynarmic/src/dynarmic/backend/arm64/a64_interface.cpp
 +++ b/src/dynarmic/src/dynarmic/backend/arm64/a64_interface.cpp
-@@ -6,66 +6,354 @@
+@@ -6,66 +6,360 @@
   * SPDX-License-Identifier: 0BSD
   */
  
@@ -1151,7 +1078,13 @@ index 54b36850e3..c4b3a9f167 100644
 +};
 +
 +std::shared_ptr<SharedCodeCache> MakeSharedCodeCache() {
++#if !defined(__APPLE__) && (defined(DYNARMIC_ENABLE_NO_EXECUTE_SUPPORT) || defined(__OpenBSD__))
++    // Writing any block makes the whole code buffer non-executable (AddressSpace::UnprotectCodeMemory is an
++    // mprotect there). On Apple the write permission of MAP_JIT memory is per thread.
++    return nullptr;
++#else
 +    return std::make_shared<SharedCodeCache>();
++#endif
 +}
 +
  struct Jit::Impl final {
@@ -1161,7 +1094,7 @@ index 54b36850e3..c4b3a9f167 100644
 -            , core(conf) {}
 +    Impl(Jit*, A64::UserConfig conf_)
 +            : conf(conf_)
-+            , cache(conf.shared_code_cache ? conf.shared_code_cache : MakeSharedCodeCache()) {
++            , cache(conf.shared_code_cache ? conf.shared_code_cache : std::make_shared<SharedCodeCache>()) {
 +        cache->Attach({&halt_reason, &running}, conf, &LookupBlockThunk);
 +        epoch = cache->epoch.load();
 +        InitJitStatePointers();
@@ -1277,7 +1210,7 @@ index 54b36850e3..c4b3a9f167 100644
      }
  
      void HaltExecution(HaltReason hr) {
-@@ -145,59 +433,221 @@ struct Jit::Impl final {
+@@ -145,59 +439,221 @@ struct Jit::Impl final {
      }
  
  private:
@@ -1329,11 +1262,16 @@ index 54b36850e3..c4b3a9f167 100644
 +        current_state.tpidr_el0 = std::bit_cast<u64>(conf.tpidr_el0);
 +        current_state.tpidrro_el0 = std::bit_cast<u64>(conf.tpidrro_el0);
 +    }
-+
+ 
+-            if (invalidate_entire_cache) {
+-                current_address_space.ClearCache();
 +    static CodePtr LookupBlockThunk(void* jit_impl, A64JitState& jit_state) {
 +        return static_cast<Jit::Impl*>(jit_impl)->GetBlock(jit_state.GetLocationDescriptor());
 +    }
-+
+ 
+-                invalidate_entire_cache = false;
+-                invalid_cache_ranges.clear();
+-                return;
 +    void ForgetLookedUpBlocks() {
 +        epoch = cache->epoch.load();
 +        std::fill(lookup_cache.begin(), lookup_cache.end(), LookedUpBlock{});
@@ -1378,11 +1316,11 @@ index 54b36850e3..c4b3a9f167 100644
 +                    }
 +                    return entry_point;
 +                }
-+            }
+             }
 +        }
  
--            if (invalidate_entire_cache) {
--                current_address_space.ClearCache();
+-            if (!invalid_cache_ranges.empty()) {
+-                current_address_space.InvalidateCacheRanges(invalid_cache_ranges);
 +        const auto begin = std::chrono::steady_clock::now();
 +        while (true) {
 +            // Translated without the lock; an invalidation meanwhile may have changed the code.
@@ -1406,7 +1344,6 @@ index 54b36850e3..c4b3a9f167 100644
 +                conf.counters->compiles_with_company += has_company;
 +            }
  
--                invalidate_entire_cache = false;
 -                invalid_cache_ranges.clear();
 -                return;
 +            const auto wait_begin = std::chrono::steady_clock::now();
@@ -1428,10 +1365,8 @@ index 54b36850e3..c4b3a9f167 100644
 +            }
 +            if (invalidations != cache->invalidations.load()) {
 +                continue;
-             }
- 
--            if (!invalid_cache_ranges.empty()) {
--                current_address_space.InvalidateCacheRanges(invalid_cache_ranges);
++            }
++
 +            if (cache->pending_clear.load() || !cache->address_space->PrepareSpace()) {
 +                cache->clear_is_full |= !cache->pending_clear.load();
 +                if (cache->members.size() > 1) {
@@ -1445,10 +1380,8 @@ index 54b36850e3..c4b3a9f167 100644
 +                ForgetLookedUpBlocks();
 +                ASSERT(cache->address_space->PrepareSpace());
 +            }
- 
--                invalid_cache_ranges.clear();
--                return;
-+            const CodePtr entry_point = cache->address_space->EmitBlock(std::move(ir_block)).entry_point;
++
++            const CodePtr entry_point = cache->address_space->EmitBlock(std::move(ir_block));
 +            ++cache->emitted_blocks;
 +            if (tracing) {
 +                JitTrace::Write(JitTrace::Type::Compile, trace_id, 0, descriptor.Value(), 0, &traced_code);
@@ -1461,7 +1394,7 @@ index 54b36850e3..c4b3a9f167 100644
 +                conf.counters->unlinked_far_links += stats.unlinked_far_links - cache->counted_unlinked_far_links;
 +                cache->counted_veneers = stats.veneers;
 +                cache->counted_unlinked_far_links = stats.unlinked_far_links;
-+            }
+             }
 +            if (cache->epoch.load() == epoch) {
 +                looked_up = {descriptor.Value(), entry_point, slot_drops.load(std::memory_order_acquire)};
 +            }
@@ -1469,7 +1402,7 @@ index 54b36850e3..c4b3a9f167 100644
 +                conf.counters->emit_lock_hold_ns += since(hold_begin);
 +                ++conf.counters->blocks_compiled;
 +                conf.counters->compile_ns += static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - begin).count());
-             }
++            }
 +            return entry_point;
          }
      }
@@ -1528,7 +1461,7 @@ index 54b36850e3..c4b3a9f167 100644
  };
  
  Jit::Jit(UserConfig conf)
-@@ -222,6 +672,14 @@ void Jit::InvalidateCacheRange(std::uint64_t start_address, std::size_t length)
+@@ -222,6 +678,14 @@ void Jit::InvalidateCacheRange(std::uint64_t start_address, std::size_t length)
      impl->InvalidateCacheRange(start_address, length);
  }
  
@@ -1542,6 +1475,17 @@ index 54b36850e3..c4b3a9f167 100644
 +
  void Jit::Reset() {
      impl->Reset();
+ }
+@@ -319,10 +783,6 @@ bool Jit::IsExecuting() const {
+     return impl->IsExecuting();
+ }
+ 
+-std::shared_ptr<SharedCodeCache> MakeSharedCodeCache() {
+-    return nullptr;
+-}
+-
+ std::string Jit::Disassemble() const {
+     return impl->Disassemble();
  }
 diff --git a/src/dynarmic/src/dynarmic/backend/arm64/a64_jitstate.h b/src/dynarmic/src/dynarmic/backend/arm64/a64_jitstate.h
 index 29bc001f2c..bd9403697c 100644
@@ -1562,21 +1506,26 @@ index 29bc001f2c..bd9403697c 100644
          const u64 fpcr_u64 = static_cast<u64>(fpcr & A64::LocationDescriptor::fpcr_mask) << A64::LocationDescriptor::fpcr_shift;
          const u64 pc_u64 = pc & A64::LocationDescriptor::pc_mask;
 diff --git a/src/dynarmic/src/dynarmic/backend/arm64/address_space.cpp b/src/dynarmic/src/dynarmic/backend/arm64/address_space.cpp
-index 93852a075b..5579df3a97 100644
+index ae788710ff..bb4cf36c03 100644
 --- a/src/dynarmic/src/dynarmic/backend/arm64/address_space.cpp
 +++ b/src/dynarmic/src/dynarmic/backend/arm64/address_space.cpp
-@@ -8,6 +8,10 @@
- 
- #include <cstdio>
- 
-+#include "dynarmic/backend/arm64/jit_trace.h"
-+#include <cstdlib>
-+
-+#include <algorithm>
+@@ -11,6 +11,7 @@
+ #include <algorithm>
  #include <bit>
  #include <chrono>
++#include <cstdlib>
  #include <mutex>
-@@ -44,14 +48,36 @@ FastmemManager::FastmemManager(ExceptionHandler& eh, std::optional<std::uintptr_
+ 
+ #include "dynarmic/backend/arm64/a64_address_space.h"
+@@ -18,6 +19,7 @@
+ #include "dynarmic/backend/arm64/abi.h"
+ #include "dynarmic/backend/arm64/devirtualize.h"
+ #include "dynarmic/backend/arm64/emit_arm64.h"
++#include "dynarmic/backend/arm64/jit_trace.h"
+ #include "dynarmic/backend/arm64/stack_layout.h"
+ #include "dynarmic/common/cast_util.h"
+ #include "dynarmic/common/fp/fpcr.h"
+@@ -45,14 +47,36 @@ FastmemManager::FastmemManager(ExceptionHandler& eh, std::optional<std::uintptr_
      }
  }
  
@@ -1615,7 +1564,7 @@ index 93852a075b..5579df3a97 100644
  
      exception_handler.Register(mem, code_cache_size);
      exception_handler.SetFastmemCallback([this](u64 host_pc) {
-@@ -62,10 +88,8 @@ AddressSpace::AddressSpace(std::size_t code_cache_size, std::optional<std::uintp
+@@ -63,10 +87,8 @@ AddressSpace::AddressSpace(std::size_t code_cache_size, std::optional<std::uintp
  AddressSpace::~AddressSpace() = default;
  
  CodePtr AddressSpace::Get(IR::LocationDescriptor descriptor) {
@@ -1628,8 +1577,8 @@ index 93852a075b..5579df3a97 100644
  }
  
  std::optional<IR::LocationDescriptor> AddressSpace::ReverseGetLocation(CodePtr host_pc) {
-@@ -100,12 +124,25 @@ CodePtr AddressSpace::GetOrEmit(IR::LocationDescriptor descriptor) {
-     return block_info.entry_point;
+@@ -101,6 +123,19 @@ CodePtr AddressSpace::GetOrEmit(IR::LocationDescriptor descriptor) {
+     return entry_point;
  }
  
 +std::optional<u64> AddressSpace::FastmemPatchPc(CodePtr entry_point, unsigned access_index) const {
@@ -1646,6 +1595,9 @@ index 93852a075b..5579df3a97 100644
 +}
 +
  void AddressSpace::InvalidateBasicBlocks(const ::Common::unordered_set<IR::LocationDescriptor>& descriptors) {
+     if (descriptors.empty()) {
+         return;
+@@ -108,8 +143,8 @@ void AddressSpace::InvalidateBasicBlocks(const ::Common::unordered_set<IR::Locat
      UnprotectCodeMemory();
  
      for (const auto& descriptor : descriptors) {
@@ -1656,7 +1608,7 @@ index 93852a075b..5579df3a97 100644
              continue;
          }
  
-@@ -114,10 +151,13 @@ void AddressSpace::InvalidateBasicBlocks(const ::Common::unordered_set<IR::Locat
+@@ -118,10 +153,13 @@ void AddressSpace::InvalidateBasicBlocks(const ::Common::unordered_set<IR::Locat
          RelinkForDescriptor(descriptor, nullptr);
  
          ++compile_stats.blocks_invalidated;
@@ -1672,7 +1624,7 @@ index 93852a075b..5579df3a97 100644
      }
  
      ProtectCodeMemory();
-@@ -126,21 +166,121 @@ void AddressSpace::InvalidateBasicBlocks(const ::Common::unordered_set<IR::Locat
+@@ -130,21 +168,121 @@ void AddressSpace::InvalidateBasicBlocks(const ::Common::unordered_set<IR::Locat
  void AddressSpace::ClearCache() {
      ++compile_stats.cache_clears;
      ++cache_generation;
@@ -1789,7 +1741,7 @@ index 93852a075b..5579df3a97 100644
 +    return veneer;
  }
  
- EmittedBlockInfo AddressSpace::Emit(IR::Block block) {
+ CodePtr AddressSpace::Emit(IR::Block block) {
 -    if (GetRemainingSize() < 1024 * 1024) {
 +    if (!PrepareSpace()) {
          ++compile_stats.full_clears;
@@ -1798,27 +1750,30 @@ index 93852a075b..5579df3a97 100644
      }
  
      UnprotectCodeMemory();
-@@ -149,14 +289,16 @@ EmittedBlockInfo AddressSpace::Emit(IR::Block block) {
-     emit_config.cache_generation = cache_generation;
-     EmittedBlockInfo block_info = EmitArm64(code, std::move(block), emit_config, fastmem_manager);
+@@ -157,7 +295,7 @@ CodePtr AddressSpace::Emit(IR::Block block) {
+     emitted.block_relocations.shrink_to_fit();
+     const CodePtr entry_point = emitted.entry_point;
  
--    ASSERT(block_entries.insert({block.Location(), block_info.entry_point}).second);
+-    ASSERT(block_entries.insert({block.Location(), entry_point}).second);
 +    ASSERT(block_entries.Find(block.Location().Value()) == nullptr);
-     ASSERT(reverse_block_entries.insert({block_info.entry_point, block.Location()}).second);
-     ASSERT(block_infos.insert({block_info.entry_point, block_info}).second);
- 
-     Link(block_info);
--    RelinkForDescriptor(block.Location(), block_info.entry_point);
+     ASSERT(reverse_block_entries.insert({entry_point, block.Location()}).second);
+     const auto [stored, inserted] = block_infos.emplace(entry_point, std::move(emitted));
+     ASSERT(inserted);
+@@ -167,9 +305,11 @@ CodePtr AddressSpace::Emit(IR::Block block) {
+     // Only Link reads them.
+     block_info.relocations.clear();
+     block_info.relocations.shrink_to_fit();
+-    RelinkForDescriptor(block.Location(), entry_point);
 -
 +    // Before other threads can reach the block: they may take a link to it, or find it in the block table
 +    // (which they read without the cache's lock), at once. Its own links to itself are made by the relink below.
-     mem.invalidate(reinterpret_cast<u32*>(block_info.entry_point), block_info.size);
-+    ASSERT(block_entries.Insert(block.Location().Value(), block_info.entry_point));
-+    RelinkForDescriptor(block.Location(), block_info.entry_point);
+     mem.invalidate(reinterpret_cast<u32*>(entry_point), block_info.size);
++    ASSERT(block_entries.Insert(block.Location().Value(), entry_point));
++    RelinkForDescriptor(block.Location(), entry_point);
      ProtectCodeMemory();
  
      RegisterNewBasicBlock(block, block_info);
-@@ -168,136 +310,138 @@ void AddressSpace::Link(EmittedBlockInfo& block_info) {
+@@ -181,136 +321,138 @@ void AddressSpace::Link(EmittedBlockInfo& block_info) {
      using namespace oaknut;
      using namespace oaknut::util;
  
@@ -1997,72 +1952,75 @@ index 93852a075b..5579df3a97 100644
              break;
          default:
              UNREACHABLE();
-@@ -306,32 +450,36 @@ void AddressSpace::Link(EmittedBlockInfo& block_info) {
- 
-     for (auto [target_descriptor, list] : block_info.block_relocations) {
-         block_references[target_descriptor].insert(block_info.entry_point);
--        LinkBlockLinks(block_info.entry_point, Get(target_descriptor), list);
-+        LinkBlockLinks(block_info.entry_point, target_descriptor, Get(target_descriptor), list, false);
+@@ -322,31 +464,35 @@ void AddressSpace::Link(EmittedBlockInfo& block_info) {
+         if (referrers.empty() || referrers.back() != block_info.entry_point) {
+             referrers.push_back(block_info.entry_point);
+         }
+-        LinkBlockLink(block_info.entry_point, Get(relocation.target), relocation);
++        LinkBlockLink(block_info.entry_point, Get(relocation.target), relocation, false);
      }
  }
  
--void AddressSpace::LinkBlockLinks(const CodePtr entry_point, const CodePtr target_ptr, const std::vector<BlockRelocation>& block_relocations_list) {
+-void AddressSpace::LinkBlockLink(const CodePtr entry_point, const CodePtr target_ptr, const BlockRelocation& relocation) {
 -    using namespace oaknut;
 -    using namespace oaknut::util;
 -
-+void AddressSpace::LinkBlockLinks(const CodePtr entry_point, IR::LocationDescriptor target_descriptor, const CodePtr target_ptr, const std::vector<BlockRelocation>& block_relocations_list, bool live) {
-     for (auto [ptr_offset, type] : block_relocations_list) {
--        CodeGenerator c{mem.ptr(), mem.ptr()};
--        c.set_xptr(reinterpret_cast<u32*>(entry_point + ptr_offset));
-+        const CodePtr at = entry_point + ptr_offset;
+-    CodeGenerator c{mem.ptr(), mem.ptr()};
+-    c.set_xptr(reinterpret_cast<u32*>(entry_point + relocation.code_offset));
++void AddressSpace::LinkBlockLink(const CodePtr entry_point, const CodePtr target_ptr, const BlockRelocation& relocation, bool live) {
++    const CodePtr at = entry_point + relocation.code_offset;
  
-         switch (type) {
--        case BlockRelocationType::Branch:
-+        case BlockRelocationType::Branch: {
-+            u32 instruction = nop_instruction;
-             if (target_ptr) {
--                c.B((void*)target_ptr);
--            } else {
--                c.NOP();
-+                if (BranchReaches(at, target_ptr, region_size)) {
-+                    instruction = BranchInstruction(at, target_ptr);
-+                } else if (const CodePtr veneer = GetVeneer(RegionOf(entry_point), target_descriptor, target_ptr)) {
-+                    instruction = BranchInstruction(at, veneer);
-+                }
+     switch (relocation.type) {
+-    case BlockRelocationType::Branch:
++    case BlockRelocationType::Branch: {
++        u32 instruction = nop_instruction;
+         if (target_ptr) {
+-            c.B((void*)target_ptr);
+-        } else {
+-            c.NOP();
++            if (BranchReaches(at, target_ptr, region_size)) {
++                instruction = BranchInstruction(at, target_ptr);
++            } else if (const CodePtr veneer = GetVeneer(RegionOf(entry_point), relocation.target, target_ptr)) {
++                instruction = BranchInstruction(at, veneer);
 +            }
-+            if (!live) {
-+                // A new block: its code is invalidated as a whole.
-+                StoreInstruction(at, instruction);
-+            } else if (LoadInstruction(at) != instruction) {
-+                StoreInstruction(at, instruction);
-+                mem.invalidate(reinterpret_cast<u32*>(at), sizeof(u32));
-             }
-             break;
 +        }
-         case BlockRelocationType::MoveToScratch1:
--            if (target_ptr) {
--                c.ADRL(Xscratch1, (void*)target_ptr);
--            } else {
--                c.ADRL(Xscratch1, prelude_info.return_to_dispatcher);
--            }
-+            // The literal the block loads into Xscratch1.
-+            StorePointer(at, std::bit_cast<u64>(target_ptr ? static_cast<void*>(target_ptr) : PreludeOf(entry_point).return_to_dispatcher));
-             break;
-         default:
-             UNREACHABLE();
-@@ -345,10 +493,8 @@ void AddressSpace::RelinkForDescriptor(IR::LocationDescriptor target_descriptor,
++        if (!live) {
++            // A new block: its code is invalidated as a whole.
++            StoreInstruction(at, instruction);
++        } else if (LoadInstruction(at) != instruction) {
++            StoreInstruction(at, instruction);
++            mem.invalidate(reinterpret_cast<u32*>(at), sizeof(u32));
+         }
+         break;
++    }
+     case BlockRelocationType::MoveToScratch1:
+-        if (target_ptr) {
+-            c.ADRL(Xscratch1, (void*)target_ptr);
+-        } else {
+-            c.ADRL(Xscratch1, prelude_info.return_to_dispatcher);
+-        }
++        // The literal the block loads into Xscratch1.
++        StorePointer(at, std::bit_cast<u64>(target_ptr ? static_cast<void*>(target_ptr) : PreludeOf(entry_point).return_to_dispatcher));
+         break;
+     default:
+         UNREACHABLE();
+@@ -362,13 +508,12 @@ void AddressSpace::RelinkForDescriptor(IR::LocationDescriptor target_descriptor,
+         if (auto block_iter = block_infos.find(code_ptr); block_iter != block_infos.end()) {
              const EmittedBlockInfo& block_info = block_iter->second;
  
-             if (auto relocation_iter = block_info.block_relocations.find(target_descriptor); relocation_iter != block_info.block_relocations.end()) {
--                LinkBlockLinks(block_info.entry_point, target_ptr, relocation_iter->second);
-+                LinkBlockLinks(block_info.entry_point, target_descriptor, target_ptr, relocation_iter->second, true);
++            // Each changed link invalidates its own instruction (LinkBlockLink); other threads may run the block.
+             for (const BlockRelocation& relocation : block_info.block_relocations) {
+                 if (relocation.target == target_descriptor) {
+-                    LinkBlockLink(block_info.entry_point, target_ptr, relocation);
++                    LinkBlockLink(block_info.entry_point, target_ptr, relocation, true);
+                 }
              }
 -
 -            mem.invalidate(reinterpret_cast<u32*>(block_info.entry_point), block_info.size);
          }
      }
  }
-@@ -376,9 +522,27 @@ FakeCall AddressSpace::FastmemCallback(u64 host_pc) {
+@@ -398,9 +543,27 @@ FakeCall AddressSpace::FastmemCallback(u64 host_pc) {
  
          if (patch_entry->second.recompile) {
              const auto marker = patch_entry->second.marker;
@@ -2093,7 +2051,7 @@ index 93852a075b..5579df3a97 100644
  
          return fc;
 diff --git a/src/dynarmic/src/dynarmic/backend/arm64/address_space.h b/src/dynarmic/src/dynarmic/backend/arm64/address_space.h
-index 1935c5fae2..4daf9331a9 100644
+index 8a592a8121..96eb9d1feb 100644
 --- a/src/dynarmic/src/dynarmic/backend/arm64/address_space.h
 +++ b/src/dynarmic/src/dynarmic/backend/arm64/address_space.h
 @@ -8,15 +8,19 @@
@@ -2178,11 +2136,11 @@ index 1935c5fae2..4daf9331a9 100644
 +    virtual void EmitRegionPrelude(PreludeInfo&) {
 +        UNREACHABLE();
 +    }
-     EmittedBlockInfo Emit(IR::Block ir_block);
+     CodePtr Emit(IR::Block ir_block);
      void Link(EmittedBlockInfo& block);
--    void LinkBlockLinks(const CodePtr entry_point, const CodePtr target_ptr, const std::vector<BlockRelocation>& block_relocations_list);
+-    void LinkBlockLink(CodePtr entry_point, CodePtr target_ptr, const BlockRelocation& relocation);
 +    /// `live`: other threads may run the block, and its instruction cache is up to date.
-+    void LinkBlockLinks(const CodePtr entry_point, IR::LocationDescriptor target_descriptor, const CodePtr target_ptr, const std::vector<BlockRelocation>& block_relocations_list, bool live);
++    void LinkBlockLink(CodePtr entry_point, CodePtr target_ptr, const BlockRelocation& relocation, bool live);
      void RelinkForDescriptor(IR::LocationDescriptor target_descriptor, CodePtr target_ptr);
  
 +    std::size_t RegionOf(CodePtr ptr) const;
@@ -2208,9 +2166,9 @@ index 1935c5fae2..4daf9331a9 100644
 +    BlockTable block_entries;  ///< Find needs no lock; see block_table.h
 +    std::function<void(IR::LocationDescriptor)> block_dropped;
      ::Common::unordered_map<CodePtr, EmittedBlockInfo> block_infos;
-     ::Common::unordered_map<IR::LocationDescriptor, ::Common::unordered_set<CodePtr>> block_references;
- 
-@@ -154,6 +193,18 @@ protected:
+     /// The blocks that link to each location, each once per location.
+     ::Common::unordered_map<IR::LocationDescriptor, std::vector<CodePtr>> block_references;
+@@ -155,6 +194,18 @@ protected:
          void* add_ticks;
          void* get_ticks_remaining;
      } prelude_info;
@@ -2397,17 +2355,17 @@ index 0000000000..41a85814b5
 +
 +}  // namespace Dynarmic::Backend::Arm64
 diff --git a/src/dynarmic/src/dynarmic/backend/arm64/emit_arm64.cpp b/src/dynarmic/src/dynarmic/backend/arm64/emit_arm64.cpp
-index 9b22d7d2e1..4169af4b23 100644
+index cd4ddaf0dd..0efeb0da9e 100644
 --- a/src/dynarmic/src/dynarmic/backend/arm64/emit_arm64.cpp
 +++ b/src/dynarmic/src/dynarmic/backend/arm64/emit_arm64.cpp
 @@ -275,15 +275,24 @@ void EmitRelocation(oaknut::CodeGenerator& code, EmitContext& ctx, LinkTarget li
  }
  
  void EmitBlockLinkRelocation(oaknut::CodeGenerator& code, EmitContext& ctx, const IR::LocationDescriptor& descriptor, BlockRelocationType type) {
--    ctx.ebi.block_relocations[descriptor].emplace_back(BlockRelocation{code.xptr<CodePtr>() - ctx.ebi.entry_point, type});
+-    ctx.ebi.block_relocations.push_back(BlockRelocation{descriptor, code.xptr<CodePtr>() - ctx.ebi.entry_point, type});
      switch (type) {
      case BlockRelocationType::Branch:
-+        ctx.ebi.block_relocations[descriptor].emplace_back(BlockRelocation{code.xptr<CodePtr>() - ctx.ebi.entry_point, type});
++        ctx.ebi.block_relocations.push_back(BlockRelocation{descriptor, code.xptr<CodePtr>() - ctx.ebi.entry_point, type});
          code.NOP();
          break;
 -    case BlockRelocationType::MoveToScratch1:
@@ -2421,7 +2379,7 @@ index 9b22d7d2e1..4169af4b23 100644
 +        ctx.deferred_emits.emplace_back([&code, &ctx, descriptor, literal] {
 +            code.align(8);
 +            code.l(*literal);
-+            ctx.ebi.block_relocations[descriptor].emplace_back(BlockRelocation{code.xptr<CodePtr>() - ctx.ebi.entry_point, BlockRelocationType::MoveToScratch1});
++            ctx.ebi.block_relocations.push_back(BlockRelocation{descriptor, code.xptr<CodePtr>() - ctx.ebi.entry_point, BlockRelocationType::MoveToScratch1});
 +            code.dx(0);
 +        });
          break;
@@ -2430,10 +2388,10 @@ index 9b22d7d2e1..4169af4b23 100644
          UNREACHABLE();
      }
 diff --git a/src/dynarmic/src/dynarmic/backend/arm64/emit_arm64.h b/src/dynarmic/src/dynarmic/backend/arm64/emit_arm64.h
-index 2807e233ff..fff3c0ea68 100644
+index 846e0dc43a..bbe4083653 100644
 --- a/src/dynarmic/src/dynarmic/backend/arm64/emit_arm64.h
 +++ b/src/dynarmic/src/dynarmic/backend/arm64/emit_arm64.h
-@@ -119,8 +119,6 @@ struct EmitConfig {
+@@ -123,8 +123,6 @@ struct EmitConfig {
      u64 cntfreq_el0;
      u32 ctr_el0;
      u32 dczid_el0;
@@ -2580,49 +2538,39 @@ index 8af6626be9..9ef843fec3 100644
  #ifdef _MSC_VER
      return static_cast<u32>(_InterlockedExchange(reinterpret_cast<volatile long*>(ptr), value));
 diff --git a/src/dynarmic/src/dynarmic/interface/A64/a64.h b/src/dynarmic/src/dynarmic/interface/A64/a64.h
-index e8d2352702..caaccb2fc6 100644
+index df9241b44b..a6e8fbebc2 100644
 --- a/src/dynarmic/src/dynarmic/interface/A64/a64.h
 +++ b/src/dynarmic/src/dynarmic/interface/A64/a64.h
-@@ -21,6 +21,9 @@
+@@ -21,7 +21,7 @@
  namespace Dynarmic {
  namespace A64 {
  
+-/// An empty code cache for UserConfig::shared_code_cache (x64 backend only).
 +/// An empty code cache for UserConfig::shared_code_cache (x64 and arm64 backends).
-+std::shared_ptr<SharedCodeCache> MakeSharedCodeCache();
-+
- class Jit final {
- public:
-     explicit Jit(UserConfig conf);
-@@ -124,6 +127,15 @@ public:
+ /// Returns nullptr when the backend cannot safely share executable memory.
+ std::shared_ptr<SharedCodeCache> MakeSharedCodeCache();
  
-     /// @brief Disassemble the instructions following the current pc and return
-     /// the resulting instructions as a vector of their string representations.
-+/// Benchmark hooks (tests/A64/jit_cache_replay.cpp replays a DYNARMIC_JIT_TRACE recording through them, with
-+    /// no guest code run). What the dispatcher does to find the block of a location: looks it up, and translates
-+    /// and emits it if it is missing. Returns its entry point.
+@@ -126,6 +126,15 @@ public:
+      */
+     bool IsExecuting() const;
+ 
++    /// Benchmark hooks (tests/A64/jit_cache_replay.cpp replays a DYNARMIC_JIT_TRACE recording through them, with
++    /// no guest code run; arm64 only). What the dispatcher does to find the block of a location: looks it up, and
++    /// translates and emits it if it is missing. Returns its entry point.
 +    void* DebugLookupBlock(std::uint64_t location_descriptor);
 +    /// A fastmem fault at the memory access `access_index` of a location's block: of the block that now stands
 +    /// for the location, or of `stale_entry_point` if given (code that has since been replaced). False if there
 +    /// is no such block or access (arm64 only).
 +    bool DebugFastmemFault(std::uint64_t location_descriptor, unsigned access_index, void* stale_entry_point);
 +
+     /// @brief Disassemble the instructions following the current pc and return
+     /// the resulting instructions as a vector of their string representations.
      std::string Disassemble() const;
- 
- private:
 diff --git a/src/dynarmic/src/dynarmic/interface/A64/config.h b/src/dynarmic/src/dynarmic/interface/A64/config.h
-index aa44483015..edd4735e33 100644
+index 68d5d03c8f..45fd6ffaea 100644
 --- a/src/dynarmic/src/dynarmic/interface/A64/config.h
 +++ b/src/dynarmic/src/dynarmic/interface/A64/config.h
-@@ -23,6 +23,8 @@ class ExclusiveMonitor;
- namespace Dynarmic {
- namespace A64 {
- 
-+struct SharedCodeCache;
-+
- using VAddr = std::uint64_t;
- 
- using Vector = std::array<std::uint64_t, 2>;
-@@ -207,10 +209,17 @@ struct UserConfig {
+@@ -210,13 +210,15 @@ struct UserConfig {
      /// This is only used if fastmem_pointer is set.
      std::uint32_t fastmem_address_space_bits = 36;
  
@@ -2632,20 +2580,23 @@ index aa44483015..edd4735e33 100644
 +    // jump. An arm64 host uses whole multiples of 128MiB, the length of its jump (A32: 128MiB).
      std::uint32_t code_cache_size = 128 * 1024 * 1024;  // bytes
  
+-    /// x64 backend: Jits made with the same cache (MakeSharedCodeCache) run each other's code.
+-    /// They must emulate one process (same page table and fastmem arena), count no cycles, use
+-    /// compact_block_exits and be destroyed together. The first Jit's config sizes the cache.
 +    /// x64 and arm64 backends: Jits made with the same cache (MakeSharedCodeCache) run each
 +    /// other's code. They must emulate one process (same page table and fastmem arena) and be
 +    /// destroyed together; on x64 they must also count no cycles and use compact_block_exits. On
 +    /// arm64 their callbacks must be of one class, and the cache may be larger than 128 MiB. The
 +    /// first Jit's config sizes the cache.
-+    std::shared_ptr<SharedCodeCache> shared_code_cache;
-+
+     std::shared_ptr<SharedCodeCache> shared_code_cache;
+ 
      /// Diagnostics: when set, the x64 backend counts here the dispatcher's C++ block lookups,
-     /// the blocks it compiles and full code cache clears; the arm64 backend counts compiled
-     /// blocks, the time spent compiling them, full code cache clears and the fields marked
-@@ -225,7 +234,22 @@ struct UserConfig {
+@@ -233,8 +235,22 @@ struct UserConfig {
          std::uint64_t blocks_invalidated = 0; ///< arm64 only
          std::uint64_t invalidated_bytes = 0; ///< Code space they keep until a clear (arm64 only)
-         std::uint64_t fastmem_recompiles = 0; ///< Blocks dropped by a fastmem fault (arm64 only)
+         std::uint64_t fastmem_recompiles = 0; ///< Fastmem faults that request block invalidation
+-        std::uint64_t fastmem_faults = 0; ///< Faults matched to a fastmem access (x64 only)
++        std::uint64_t fastmem_faults = 0; ///< Faults matched to a fastmem access (x64, arm64)
 +        std::uint64_t fastmem_stale_faults = 0; ///< Fastmem faults in code already replaced (arm64 only)
 +        // Diagnostics of the arm64 code cache (shared or private), for deciding what to improve.
 +        std::uint64_t lookup_hits = 0; ///< Dispatcher lookups answered by this Jit's own table, without a lock
@@ -2656,7 +2607,6 @@ index aa44483015..edd4735e33 100644
 +        std::uint64_t discarded_translate_ns = 0; ///< Time those translations took
 +        std::uint64_t compiles_with_company = 0; ///< Translations begun while another Jit was translating
 +        std::uint64_t invalidation_requests = 0; ///< InvalidateCacheRange calls (each halts every Jit of the cache)
-+        std::uint64_t fastmem_faults = 0; ///< All fastmem faults handled
 +        std::uint64_t fastmem_handler_ns = 0; ///< Time in the fault handler, lock wait included
 +        std::uint64_t fastmem_lock_wait_ns = 0; ///< Of that, waiting for the cache lock
          std::uint64_t code_bytes = 0; ///< Code cache in use at the last update (arm64 only)
@@ -2665,8 +2615,1024 @@ index aa44483015..edd4735e33 100644
      };
      Counters* counters = nullptr;
  
+diff --git a/src/dynarmic/tests/A64/block_table.cpp b/src/dynarmic/tests/A64/block_table.cpp
+new file mode 100644
+index 0000000000..cad0d0be9d
+--- /dev/null
++++ b/src/dynarmic/tests/A64/block_table.cpp
+@@ -0,0 +1,102 @@
++// SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++#include <atomic>
++#include <thread>
++#include <vector>
++
++#include <catch2/catch_test_macros.hpp>
++
++#include "dynarmic/backend/arm64/block_table.h"
++
++using namespace Dynarmic::Backend::Arm64;
++
++namespace {
++// An entry point that names its key and a version, so a reader can tell a right answer from a wrong one.
++CodePtr EntryPoint(u64 key, u64 version) {
++    return reinterpret_cast<CodePtr>((key << 16) | (version & 0xffff) | 1);
++}
++}  // namespace
++
++TEST_CASE("A64: the block table keeps blocks across growth, drops and re-inserts", "[a64]") {
++    BlockTable table;
++    constexpr u64 count = 300'000;  // several times the first table
++    for (u64 key = 0; key < count; ++key) {
++        REQUIRE(table.Insert(key * 4, EntryPoint(key, 0)));
++    }
++    REQUIRE(!table.Insert(8, EntryPoint(2, 1)));
++    for (u64 key = 0; key < count; ++key) {
++        REQUIRE(table.Find(key * 4) == EntryPoint(key, 0));
++    }
++    REQUIRE(table.Find(count * 4) == nullptr);
++    for (u64 key = 0; key < count; key += 2) {
++        REQUIRE(table.Erase(key * 4) == EntryPoint(key, 0));
++    }
++    REQUIRE(table.Erase(0) == nullptr);
++    for (u64 key = 0; key < count; ++key) {
++        REQUIRE(table.Find(key * 4) == (key % 2 ? EntryPoint(key, 0) : nullptr));
++    }
++    for (u64 key = 0; key < count; key += 2) {
++        REQUIRE(table.Insert(key * 4, EntryPoint(key, 1)));
++    }
++    // More keys than before: grows again, without the dropped entries.
++    for (u64 key = count; key < 3 * count; ++key) {
++        REQUIRE(table.Insert(key * 4, EntryPoint(key, 0)));
++    }
++    for (u64 key = 0; key < 3 * count; ++key) {
++        REQUIRE(table.Find(key * 4) == EntryPoint(key, key < count && key % 2 == 0 ? 1 : 0));
++    }
++    table.Clear();
++    REQUIRE(table.Find(4) == nullptr);
++    REQUIRE(table.Insert(4, EntryPoint(1, 2)));
++    REQUIRE(table.Find(4) == EntryPoint(1, 2));
++}
++
++TEST_CASE("A64: the block table is read while it is written", "[a64]") {
++    BlockTable table;
++    constexpr u64 count = 200'000;
++    std::atomic<bool> stop{false};
++    std::atomic<u64> wrong{0};
++    std::atomic<u64> found{0};
++    std::vector<std::thread> readers;
++    for (int reader = 0; reader < 4; ++reader) {
++        readers.emplace_back([&, reader] {
++            u64 state = 0x9e3779b97f4a7c15ULL * (reader + 1);
++            u64 hits = 0;
++            while (!stop.load(std::memory_order_relaxed)) {
++                state = state * 6364136223846793005ULL + 1442695040888963407ULL;
++                const u64 key = (state >> 20) % count;
++                const CodePtr entry_point = table.Find(key * 4);
++                if (entry_point == nullptr) {
++                    continue;
++                }
++                // Whatever version, it must be an entry point of this key.
++                if ((reinterpret_cast<u64>(entry_point) >> 16) != key) {
++                    wrong.fetch_add(1);
++                }
++                ++hits;
++            }
++            found.fetch_add(hits);
++        });
++    }
++    // One writer, as under the cache's lock: insert all (the table grows under the readers), then drop and
++    // re-insert with new versions.
++    for (u64 key = 0; key < count; ++key) {
++        REQUIRE(table.Insert(key * 4, EntryPoint(key, 0)));
++    }
++    for (u64 version = 1; version <= 4; ++version) {
++        for (u64 key = 0; key < count; ++key) {
++            REQUIRE(table.Erase(key * 4) == EntryPoint(key, version - 1));
++            REQUIRE(table.Insert(key * 4, EntryPoint(key, version)));
++        }
++    }
++    stop.store(true);
++    for (std::thread& reader : readers) {
++        reader.join();
++    }
++    REQUIRE(wrong.load() == 0);
++    REQUIRE(found.load() > 0);
++    for (u64 key = 0; key < count; ++key) {
++        REQUIRE(table.Find(key * 4) == EntryPoint(key, 4));
++    }
++}
+diff --git a/src/dynarmic/tests/A64/jit_cache_replay.cpp b/src/dynarmic/tests/A64/jit_cache_replay.cpp
+new file mode 100644
+index 0000000000..5fbaa116dc
+--- /dev/null
++++ b/src/dynarmic/tests/A64/jit_cache_replay.cpp
+@@ -0,0 +1,309 @@
++// SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++// Replays a DYNARMIC_JIT_TRACE recording (backend/arm64/jit_trace.h) through the arm64 code cache, with no
++// emulator and no guest code run: every recorded dispatcher lookup, compile, fastmem fault and invalidation is
++// done again, on one thread per recorded Jit, and the cache's own counters say what it cost. A benchmark for
++// ideas about the cache (locking, lookups, fault handling); it cannot show the kernel's cost of a fault or how
++// fast the emitted code runs.
++//
++//   DYNARMIC_JIT_REPLAY=<file> ./dynarmic_tests "[jit_replay]"
++//   DYNARMIC_JIT_REPLAY_SHARED=0|1   one cache for all Jits or one each (default: as recorded)
++//   DYNARMIC_JIT_REPLAY_MIB=<n>      code cache size (default: as recorded)
++//   DYNARMIC_JIT_REPLAY_SPEED=<x>    recorded time divided by x between operations; 0 (default) = no waiting
++//   DYNARMIC_JIT_REPLAY_UNTIL_S=<s>  only the first s seconds of the recording
++
++#include <algorithm>
++#include <array>
++#include <atomic>
++#include <chrono>
++#include <cstdio>
++#include <cstdlib>
++#include <memory>
++#include <mutex>
++#include <string>
++#include <thread>
++#include <unordered_map>
++#include <vector>
++
++#include <catch2/catch_test_macros.hpp>
++
++#include "dynarmic/backend/arm64/jit_trace.h"
++#include "dynarmic/interface/A64/a64.h"
++#include "dynarmic/interface/A64/config.h"
++#include "dynarmic/interface/exclusive_monitor.h"
++
++using namespace Dynarmic;
++using Backend::Arm64::JitTrace::Record;
++using Backend::Arm64::JitTrace::Type;
++
++namespace {
++
++struct Op {
++    u64 time_ns;
++    u64 a;
++    u64 b;
++    Type type;
++    u16 flags;
++    u8 jit;
++};
++
++class ReplayEnv final : public A64::UserCallbacks {
++public:
++    explicit ReplayEnv(const std::unordered_map<u64, u32>& code_) : code{code_} {}
++
++    std::optional<std::uint32_t> MemoryReadCode(u64 vaddr) override {
++        const auto word = code.find(vaddr);
++        return word != code.end() ? std::optional<std::uint32_t>{word->second} : std::nullopt;
++    }
++    // No guest code runs, so nothing else is called.
++    u64 MemoryRead(u64, size_t) override { return 0; }
++    A64::Vector MemoryRead128(u64) override { return {}; }
++    void MemoryWrite(u64, std::uint64_t, size_t) override {}
++    void MemoryWrite128(u64, A64::Vector) override {}
++    bool MemoryWriteExclusive8(u64, std::uint8_t, std::uint8_t) override { return true; }
++    bool MemoryWriteExclusive16(u64, std::uint16_t, std::uint16_t) override { return true; }
++    bool MemoryWriteExclusive32(u64, std::uint32_t, std::uint32_t) override { return true; }
++    bool MemoryWriteExclusive64(u64, std::uint64_t, std::uint64_t) override { return true; }
++    bool MemoryWriteExclusive128(u64, A64::Vector, A64::Vector) override { return true; }
++    void CallSVC(std::uint32_t) override {}
++    void ExceptionRaised(u64, A64::Exception) override {}
++    void AddTicks(std::uint64_t) override {}
++    std::uint64_t GetTicksRemaining() override { return 1'000'000; }
++    std::uint64_t GetCNTPCT() override { return 0; }
++
++private:
++    const std::unordered_map<u64, u32>& code;
++};
++
++// The entry points each location's block has had, as the replay saw them: a stale fault needs the one before.
++struct Entries {
++    struct Pair {
++        void* current = nullptr;
++        void* previous = nullptr;
++    };
++    static constexpr size_t stripes = 256;
++    std::array<std::mutex, stripes> mutexes;
++    std::array<std::unordered_map<u64, Pair>, stripes> maps;
++
++    static size_t Stripe(u64 key) {
++        return (key ^ (key >> 17) ^ (key >> 31)) % stripes;
++    }
++    void Saw(u64 key, void* entry_point) {
++        const size_t stripe = Stripe(key);
++        std::scoped_lock lock{mutexes[stripe]};
++        Pair& pair = maps[stripe][key];
++        if (pair.current != entry_point) {
++            pair.previous = pair.current;
++            pair.current = entry_point;
++        }
++    }
++    void* Previous(u64 key) {
++        const size_t stripe = Stripe(key);
++        std::scoped_lock lock{mutexes[stripe]};
++        const auto pair = maps[stripe].find(key);
++        return pair != maps[stripe].end() ? pair->second.previous : nullptr;
++    }
++};
++
++double EnvNumber(const char* name, double fallback) {
++    const char* const value = std::getenv(name);
++    return value && *value ? std::strtod(value, nullptr) : fallback;
++}
++
++}  // namespace
++
++TEST_CASE("A64: replay a recorded JIT cache trace", "[.][jit_replay]") {
++    const char* const path = std::getenv("DYNARMIC_JIT_REPLAY");
++    if (!path || !*path) {
++        SKIP("set DYNARMIC_JIT_REPLAY to a DYNARMIC_JIT_TRACE recording");
++    }
++    std::FILE* const file = std::fopen(path, "rb");
++    REQUIRE(file != nullptr);
++
++    // Read: operations per Jit, the faults, and every guest instruction any block was translated from.
++    const u64 until_ns = static_cast<u64>(EnvNumber("DYNARMIC_JIT_REPLAY_UNTIL_S", 1e9) * 1e9);
++    std::unordered_map<u64, u32> code;
++    std::array<std::vector<Op>, 256> by_jit;
++    u64 fault_count = 0;
++    std::unordered_map<u64, u8> last_compiler;  // location -> the Jit that compiled it last (for private caches)
++    u64 recorded_cache_size = 0;
++    bool recorded_shared = false;
++    u64 compiles = 0, last_time = 0;
++    std::vector<std::pair<u64, u64>> words;
++    for (Record record; std::fread(&record, sizeof(record), 1, file) == 1;) {
++        const Type type = static_cast<Type>(record.type);
++        if (type == Type::Compile) {
++            words.resize(record.count);
++            if (record.count && std::fread(words.data(), sizeof(words.front()), record.count, file) != record.count) {
++                break;
++            }
++            for (const auto& [vaddr, word] : words) {
++                code.emplace(vaddr, static_cast<u32>(word));
++            }
++            last_compiler[record.a] = record.jit;
++            ++compiles;
++            continue;
++        }
++        if (record.time_ns > until_ns) {
++            continue;
++        }
++        last_time = std::max(last_time, record.time_ns);
++        const Op op{record.time_ns, record.a, record.b, type, record.flags, record.jit};
++        switch (type) {
++        case Type::Header:
++            if (recorded_cache_size == 0) {
++                recorded_cache_size = record.a;
++                recorded_shared = record.flags & 1;
++            }
++            break;
++        case Type::Lookup:
++        case Type::Invalidate:
++            by_jit[record.jit].push_back(op);
++            break;
++        case Type::Fault: {
++            Op fault = op;
++            // Recorded without its Jit: with private caches, the Jit that compiled the block last.
++            const auto compiler = last_compiler.find(record.a);
++            fault.jit = compiler != last_compiler.end() ? compiler->second : 0;
++            by_jit[fault.jit].push_back(fault);
++            ++fault_count;
++            break;
++        }
++        default:
++            break;
++        }
++    }
++    std::fclose(file);
++
++    // A fault is replayed by the Jit that compiled its block, in the order of the recording: on the real machine
++    // that core waits while the exception thread handles it, and the block must have been compiled first.
++    std::vector<u8> jit_ids;
++    u64 lookups = 0;
++    for (size_t jit = 0; jit < by_jit.size(); ++jit) {
++        if (!by_jit[jit].empty()) {
++            std::stable_sort(by_jit[jit].begin(), by_jit[jit].end(), [](const Op& x, const Op& y) { return x.time_ns < y.time_ns; });
++            jit_ids.push_back(static_cast<u8>(jit));
++            lookups += static_cast<u64>(std::count_if(by_jit[jit].begin(), by_jit[jit].end(), [](const Op& op) { return op.type == Type::Lookup; }));
++        }
++    }
++    REQUIRE(!jit_ids.empty());
++
++    const bool shared = EnvNumber("DYNARMIC_JIT_REPLAY_SHARED", recorded_shared ? 1 : 0) != 0;
++    const u64 cache_mib = static_cast<u64>(EnvNumber("DYNARMIC_JIT_REPLAY_MIB", static_cast<double>(recorded_cache_size >> 20)));
++    const double speed = EnvNumber("DYNARMIC_JIT_REPLAY_SPEED", 0);
++    std::printf("trace %s: %.1f s recorded, %zu Jits, %llu lookups, %llu compiles, %zu faults, %zu instructions; recorded %s %llu MiB\n",
++                path, static_cast<double>(last_time) / 1e9, jit_ids.size(), static_cast<unsigned long long>(lookups),
++                static_cast<unsigned long long>(compiles), static_cast<size_t>(fault_count), code.size(), recorded_shared ? "shared" : "private",
++                static_cast<unsigned long long>(recorded_cache_size >> 20));
++
++    // Jits configured as the emulator's (fastmem with recompiling, the unsafe options of its default accuracy).
++    ReplayEnv env{code};
++    ExclusiveMonitor monitor{jit_ids.size()};
++    std::array<u64, 256> tpidr{}, tpidrro{};
++    std::vector<A64::UserConfig::Counters> counters(jit_ids.size());
++    std::vector<std::unique_ptr<A64::Jit>> jits;
++    std::array<A64::Jit*, 256> jit_of{};
++    const auto shared_cache = shared ? A64::MakeSharedCodeCache() : nullptr;
++    for (size_t index = 0; index < jit_ids.size(); ++index) {
++        A64::UserConfig conf;
++        conf.callbacks = &env;
++        conf.processor_id = index;
++        conf.global_monitor = &monitor;
++        conf.tpidr_el0 = &tpidr[index];
++        conf.tpidrro_el0 = &tpidrro[index];
++        conf.dczid_el0 = 4;
++        conf.ctr_el0 = 0x8444c004;
++        conf.fastmem_pointer = std::uintptr_t{0x200000000000};  // never dereferenced: no code runs
++        conf.fastmem_address_space_bits = 64;
++        conf.silently_mirror_fastmem = false;
++        conf.fastmem_exclusive_access = true;
++        conf.recompile_on_exclusive_fastmem_failure = true;
++        conf.define_unpredictable_behaviour = true;
++        conf.wall_clock_cntpct = true;
++        conf.enable_cycle_counting = false;
++        conf.unsafe_optimizations = true;
++        conf.optimizations |= OptimizationFlag::Unsafe_UnfuseFMA;
++        conf.optimizations |= OptimizationFlag::Unsafe_IgnoreGlobalMonitor;
++        conf.code_cache_size = static_cast<std::uint32_t>(cache_mib << 20);
++        conf.shared_code_cache = shared_cache;
++        conf.counters = &counters[index];
++        jits.push_back(std::make_unique<A64::Jit>(conf));
++        jit_of[jit_ids[index]] = jits.back().get();
++    }
++
++    Entries entries;
++    const auto entry_key = [shared](u8 jit, u64 descriptor) { return shared ? descriptor : descriptor ^ (u64{jit} << 56); };
++    std::atomic<u64> faults_done{0}, faults_missed{0};
++    std::atomic<u64> busy_ns{0};
++    const auto start = std::chrono::steady_clock::now();
++    const auto wait_for = [&](u64 time_ns) {
++        if (speed <= 0) {
++            return;
++        }
++        const auto due = start + std::chrono::nanoseconds{static_cast<u64>(static_cast<double>(time_ns) / speed)};
++        if (due - std::chrono::steady_clock::now() > std::chrono::microseconds{50}) {
++            std::this_thread::sleep_until(due);
++        }
++    };
++
++    std::vector<std::thread> threads;
++    for (const u8 id : jit_ids) {
++        threads.emplace_back([&, id] {
++            A64::Jit& jit = *jit_of[id];
++            u64 busy = 0;
++            for (const Op& op : by_jit[id]) {
++                wait_for(op.time_ns);
++                const auto begin = std::chrono::steady_clock::now();
++                if (op.type == Type::Lookup) {
++                    entries.Saw(entry_key(id, op.a), jit.DebugLookupBlock(op.a));
++                } else if (op.type == Type::Fault) {
++                    void* const stale = (op.flags & 1) ? entries.Previous(entry_key(id, op.a)) : nullptr;
++                    const bool done = (!(op.flags & 1) || stale) && jit.DebugFastmemFault(op.a, static_cast<unsigned>(op.b), stale);
++                    (done ? faults_done : faults_missed).fetch_add(1, std::memory_order_relaxed);
++                } else {
++                    jit.InvalidateCacheRange(op.a, op.b);
++                }
++                busy += static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - begin).count());
++            }
++            busy_ns.fetch_add(busy);
++        });
++    }
++    for (std::thread& thread : threads) {
++        thread.join();
++    }
++    const double wall_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
++
++    A64::UserConfig::Counters sum;
++    for (const auto& c : counters) {
++        sum.blocks_compiled += c.blocks_compiled;
++        sum.compile_ns += c.compile_ns;
++        sum.block_lookups += c.block_lookups;
++        sum.lookup_hits += c.lookup_hits;
++        sum.lookup_lock_wait_ns += c.lookup_lock_wait_ns;
++        sum.emit_lock_wait_ns += c.emit_lock_wait_ns;
++        sum.emit_lock_hold_ns += c.emit_lock_hold_ns;
++        sum.discarded_translations += c.discarded_translations;
++        sum.compiles_with_company += c.compiles_with_company;
++        sum.fastmem_recompiles += c.fastmem_recompiles;
++        sum.fastmem_stale_faults += c.fastmem_stale_faults;
++        sum.fastmem_handler_ns += c.fastmem_handler_ns;
++        sum.fastmem_lock_wait_ns += c.fastmem_lock_wait_ns;
++        sum.cache_clears += c.cache_clears;
++        sum.far_link_veneers += c.far_link_veneers;
++    }
++    const auto ms = [](u64 ns) { return static_cast<double>(ns) / 1e6; };
++    std::printf("replay %s %llu MiB, speed %g: wall %.2f s, threads busy %.2f s\n", shared ? "shared" : "private",
++                static_cast<unsigned long long>(cache_mib), speed, wall_s, static_cast<double>(busy_ns.load()) / 1e9);
++    std::printf("  blocks %llu, compile %.0f ms (emit hold %.0f ms), lookups %llu (+%llu own-table hits), discarded %llu, with company %llu\n",
++                static_cast<unsigned long long>(sum.blocks_compiled), ms(sum.compile_ns), ms(sum.emit_lock_hold_ns),
++                static_cast<unsigned long long>(sum.block_lookups), static_cast<unsigned long long>(sum.lookup_hits),
++                static_cast<unsigned long long>(sum.discarded_translations), static_cast<unsigned long long>(sum.compiles_with_company));
++    std::printf("  lock waits: lookup %.0f ms, emit %.0f ms, fault handler %.0f ms (handler total %.0f ms)\n",
++                ms(sum.lookup_lock_wait_ns), ms(sum.emit_lock_wait_ns), ms(sum.fastmem_lock_wait_ns), ms(sum.fastmem_handler_ns));
++    std::printf("  faults replayed %llu, not replayable %llu; recompiles %llu, stale %llu; clears %llu, veneers %llu\n",
++                static_cast<unsigned long long>(faults_done.load()), static_cast<unsigned long long>(faults_missed.load()),
++                static_cast<unsigned long long>(sum.fastmem_recompiles), static_cast<unsigned long long>(sum.fastmem_stale_faults),
++                static_cast<unsigned long long>(sum.cache_clears), static_cast<unsigned long long>(sum.far_link_veneers));
++    REQUIRE(sum.blocks_compiled > 0);
++}
+diff --git a/src/dynarmic/tests/CMakeLists.txt b/src/dynarmic/tests/CMakeLists.txt
+index 075a32c21d..943ea24cf1 100644
+--- a/src/dynarmic/tests/CMakeLists.txt
++++ b/src/dynarmic/tests/CMakeLists.txt
+@@ -53,6 +53,8 @@ if ("arm64" IN_LIST ARCHITECTURE)
+     target_architecture_specific_sources(dynarmic_tests "arm64"
+         A64/cache_clear_rsb.cpp
+         A64/shared_fastmem.cpp
++        A64/block_table.cpp
++        A64/jit_cache_replay.cpp
+     )
+ endif()
+ 
+diff --git a/src/tests/CMakeLists.txt b/src/tests/CMakeLists.txt
+index 803d0dced8..df0b30a0df 100644
+--- a/src/tests/CMakeLists.txt
++++ b/src/tests/CMakeLists.txt
+@@ -458,8 +458,8 @@ if (TARGET dynarmic::dynarmic)
+         core/window_trace.cpp)
+     target_link_libraries(tests PRIVATE dynarmic::dynarmic)
+ 
+-    # The shared code cache is x64 only.
+-    if (ARCHITECTURE_x86_64)
++    # The shared code cache is in the x64 and arm64 backends.
++    if (ARCHITECTURE_x86_64 OR ARCHITECTURE_arm64)
+         target_sources(tests PRIVATE core/jit_shared_cache.cpp)
+         if (DYNARMIC_ENABLE_NO_EXECUTE_SUPPORT)
+             set_property(SOURCE core/jit_shared_cache.cpp APPEND PROPERTY
+diff --git a/src/tests/core/jit_shared_cache.cpp b/src/tests/core/jit_shared_cache.cpp
+index 03297d2bbc..46b25880a9 100644
+--- a/src/tests/core/jit_shared_cache.cpp
++++ b/src/tests/core/jit_shared_cache.cpp
+@@ -8,6 +8,7 @@
+ 
+ #include <array>
+ #include <atomic>
++#include <cstdlib>
+ #include <memory>
+ #include <optional>
+ #include <thread>
+@@ -199,7 +200,17 @@ TEST_CASE("W^X Jits keep private code caches", "[jit_shared_cache_gate]") {
+     CHECK(second.counters.blocks_compiled == (cache ? 0 : 1));
+ }
+ 
+-TEST_CASE("Jits on one code cache run while others compile, invalidate and clear", "[jit_shared_cache]") {
++namespace {
++
++/// What the Jits of a test counted, summed.
++struct Totals {
++    u64 clears = 0;
++    u64 compiled = 0;
++    u64 veneers = 0;
++    u64 unlinked_far_links = 0;
++};
++
++Totals RunnersAndWriter() {
+     Guest guest;
+     ExclusiveMonitor monitor{Runners + 1};
+     const auto cache = A64::MakeSharedCodeCache();
+@@ -268,17 +279,527 @@ TEST_CASE("Jits on one code cache run while others compile, invalidate and clear
+         thread.join();
+     }
+ 
+-    u64 clears = 0;
+-    u64 compiled = 0;
++    Totals totals;
+     for (const auto& env : envs) {
+-        clears += env->counters.cache_clears;
+-        compiled += env->counters.blocks_compiled;
++        totals.clears += env->counters.cache_clears;
++        totals.compiled += env->counters.blocks_compiled;
++        totals.veneers += env->counters.far_link_veneers;
++        totals.unlinked_far_links += env->counters.unlinked_far_links;
+     }
+-    INFO("rewrites " << rewrites << ", blocks compiled " << compiled << ", clears " << clears);
++    INFO("rewrites " << rewrites << ", blocks compiled " << totals.compiled << ", clears " << totals.clears);
+     CHECK(bad_sums.load() == 0);
+     CHECK(bad_svcs.load() == 0);
+     CHECK(stale == 0);
+     CHECK(guest.counter.load() == Runners * Rounds * Iterations);
+     CHECK(rewrites > 0);
+-    CHECK(clears > 0);
++    CHECK(totals.clears > 0);
++    return totals;
++}
++
++} // namespace
++
++TEST_CASE("Jits on one code cache run while others compile, invalidate and clear", "[jit_shared_cache]") {
++    RunnersAndWriter();
++}
++
++#if defined(__aarch64__)
++
++#include <chrono>
++#include <cstring>
++#include <sys/mman.h>
++
++namespace {
++
++/// The arm64 backend's test setting: code cache regions of 2 MiB instead of 128 MiB, with links
++/// counted as out of a branch's reach beyond that. Read when a code cache is made.
++struct SmallRegions {
++    SmallRegions() { setenv("DYNARMIC_ARM64_REGION_SIZE", "0x200000", 1); }
++    ~SmallRegions() { unsetenv("DYNARMIC_ARM64_REGION_SIZE"); }
++};
++
++constexpr u32 LdrX(u32 t, u32 n) { return 0xF9400000 | n << 5 | t; }
++constexpr u32 MovX(u32 d, u32 m) { return 0xAA0003E0 | m << 16 | d; }
++
++constexpr u64 LoopBase = 0x1000;       // blr x3; add x3, x3, #16; subs x1, x1, #1; b.ne; svc #0
++constexpr u64 Loop32Base = 0x1100;     // The same in steps of 32
++constexpr u64 CommonBase = 0x4000;     // common j at CommonBase + 8 * j: add x0, x0, #inc; ret
++constexpr u64 Commons = 8;
++constexpr u64 CallerFuncBase = 0x100'0000; // func i at + 16 * i: mov x9, x30; bl common i % 8; mov x30, x9; ret
++constexpr u64 LoaderFuncBase = 0x4000'0000; // func i at + 32 * i: ldr x2, [x7]; ldr x4, [x8]; x0 += x2 + x4; ret
++
++constexpr std::array<u32, 5> Loop{
++    Blr(3), AddImm(3, 3, 16), SubsImm(1, 1, 1), BCond(-3 * 4, CondNe), Svc(0),
++};
++constexpr std::array<u32, 5> Loop32{
++    Blr(3), AddImm(3, 3, 32), SubsImm(1, 1, 1), BCond(-3 * 4, CondNe), Svc(0),
++};
++
++/// Guest code for the tests below. Data reads that miss the fastmem arena return `callback_value`.
++class CodeEnv final : public A64::UserCallbacks {
++public:
++    A64::Jit* jit = nullptr;
++    std::optional<u32> svc;
++    A64::UserConfig::Counters counters;
++    std::atomic<u32>* common_increment = nullptr;
++    u64 callback_value = 0;
++    std::atomic<u64>* callback_reads = nullptr;
++
++    std::optional<std::uint32_t> MemoryReadCode(u64 vaddr) override {
++        if (vaddr - LoopBase < Loop.size() * 4) {
++            return Loop[(vaddr - LoopBase) / 4];
++        }
++        if (vaddr - Loop32Base < Loop32.size() * 4) {
++            return Loop32[(vaddr - Loop32Base) / 4];
++        }
++        if (vaddr - CommonBase < Commons * 8) {
++            return (vaddr & 4) ? Ret : AddImm(0, 0, common_increment->load());
++        }
++        if (vaddr >= LoaderFuncBase) {
++            const std::array<u32, 8> func{LdrX(2, 7), LdrX(4, 8), AddReg(0, 0, 2), AddReg(0, 0, 4), Ret, Nop, Nop, Nop};
++            return func[(vaddr - LoaderFuncBase) / 4 % 8];
++        }
++        if (vaddr >= CallerFuncBase) {
++            const u64 i = (vaddr - CallerFuncBase) / 16;
++            const u64 bl_address = CallerFuncBase + 16 * i + 4;
++            const std::array<u32, 4> func{MovX(9, 30), Bl(s64(CommonBase + 8 * (i % Commons)) - s64(bl_address)), MovX(30, 9), Ret};
++            return func[(vaddr - CallerFuncBase) / 4 % 4];
++        }
++        return Svc(2);
++    }
++    u64 MemoryRead(u64, size_t) override {
++        if (callback_reads) {
++            ++*callback_reads;
++        }
++        return callback_value;
++    }
++    Vector MemoryRead128(u64) override { return {}; }
++    void MemoryWrite(u64, u64, size_t) override { svc = 3; }
++    void MemoryWrite128(u64, Vector) override { svc = 3; }
++    void CallSVC(std::uint32_t imm) override {
++        svc = imm;
++        jit->HaltExecution();
++    }
++    void ExceptionRaised(u64, A64::Exception) override {
++        svc = 4;
++        jit->HaltExecution();
++    }
++    void AddTicks(u64) override {}
++    u64 GetTicksRemaining() override { return 0; }
++    u64 GetCNTPCT() override { return 0; }
++};
++
++/// Calls `count` functions of 16 or 32 bytes from `first` on and returns x0, or ~0 if that failed.
++u64 CallFunctions(A64::Jit& jit, CodeEnv& env, u64 first, u64 count, u64 stride) {
++    jit.SetRegister(0, 0);
++    jit.SetRegister(1, count);
++    jit.SetRegister(3, first);
++    jit.SetPC(stride == 16 ? LoopBase : Loop32Base);
++    env.svc.reset();
++    while (!env.svc) {
++        jit.Run();
++    }
++    return *env.svc == 0 ? jit.GetRegister(0) : ~u64{0};
++}
++
++} // namespace
++
++TEST_CASE("Jits on one code cache of several regions link through veneers", "[jit_shared_cache]") {
++    const SmallRegions small_regions;
++    constexpr size_t Cores = 4;
++    constexpr u64 Functions = 8000;
++    std::atomic<u32> increment{1};
++    std::atomic<u64> bad_sums{0};
++    std::atomic<size_t> finished{0};
++    const auto cache = A64::MakeSharedCodeCache();
++    std::vector<std::unique_ptr<CodeEnv>> envs;
++    std::vector<std::unique_ptr<A64::Jit>> jits;
++    for (size_t i = 0; i <= Cores; ++i) {
++        envs.push_back(std::make_unique<CodeEnv>());
++        envs[i]->common_increment = &increment;
++        A64::UserConfig config{};
++        config.callbacks = envs[i].get();
++        config.counters = &envs[i]->counters;
++        config.processor_id = u8(i);
++        config.shared_code_cache = cache;
++        config.code_cache_size = 16 * 1024 * 1024;
++        config.enable_cycle_counting = false;
++        jits.push_back(std::make_unique<A64::Jit>(config));
++        envs[i]->jit = jits[i].get();
++    }
++
++    std::vector<std::thread> threads;
++    for (size_t core = 0; core < Cores; ++core) {
++        threads.emplace_back([&, core] {
++            // More functions than the cache holds.
++            for (u64 round = 0; round < 2 * Rounds; ++round) {
++                // Core pairs run the same functions at the same time, then all run the first ones.
++                const u64 first = CallerFuncBase + 16 * Functions * (round + core % 2);
++                bad_sums += CallFunctions(*jits[core], *envs[core], first, Functions, 16) != Functions;
++                bad_sums += CallFunctions(*jits[core], *envs[core], CallerFuncBase, Functions, 16) != Functions;
++            }
++            ++finished;
++        });
++    }
++    // The common functions are dropped and compiled again meanwhile: their callers' links and
++    // veneers follow. Not more often or for longer: each time relinks every caller.
++    u64 invalidations = 0;
++    threads.emplace_back([&] {
++        while (finished.load() < Cores && invalidations < 24) {
++            jits[Cores]->InvalidateCacheRange(CommonBase, Commons * 8);
++            ++invalidations;
++            std::this_thread::sleep_for(std::chrono::milliseconds(50));
++        }
++    });
++    for (std::thread& thread : threads) {
++        thread.join();
++    }
++
++    Totals totals;
++    for (const auto& env : envs) {
++        totals.clears += env->counters.cache_clears;
++        totals.compiled += env->counters.blocks_compiled;
++        totals.veneers += env->counters.far_link_veneers;
++        totals.unlinked_far_links += env->counters.unlinked_far_links;
++    }
++    INFO("invalidations " << invalidations << ", blocks compiled " << totals.compiled << ", clears " << totals.clears << ", veneers " << totals.veneers);
++    CHECK(bad_sums.load() == 0);
++    CHECK(totals.veneers > 0);
++    CHECK(totals.unlinked_far_links == 0);
++    CHECK(totals.clears > 0);
+ }
++
++TEST_CASE("Blocks out of a branch's reach link through veneers that follow their target", "[jit_shared_cache]") {
++    const SmallRegions small_regions;
++    std::atomic<u32> increment{1};
++    CodeEnv env;
++    env.common_increment = &increment;
++    A64::UserConfig config{};
++    config.callbacks = &env;
++    config.counters = &env.counters;
++    config.code_cache_size = 16 * 1024 * 1024;
++    config.enable_cycle_counting = false;
++    A64::Jit jit{config};
++    env.jit = &jit;
++
++    // Enough functions for several regions, each calling a common one compiled first.
++    constexpr u64 Functions = 20000;
++    CHECK(CallFunctions(jit, env, CallerFuncBase, Functions, 16) == Functions);
++    const u64 veneers = env.counters.far_link_veneers;
++    INFO("veneers " << veneers << ", code bytes " << env.counters.code_bytes << ", clears " << env.counters.cache_clears);
++    CHECK(veneers > 0);
++    CHECK(env.counters.unlinked_far_links == 0);
++    CHECK(env.counters.cache_clears == 0);
++    // All linked now.
++    CHECK(CallFunctions(jit, env, CallerFuncBase, Functions, 16) == Functions);
++
++    // New common functions, in another region: the veneers lead to them, and their old
++    // neighbours get veneers too.
++    increment = 2;
++    jit.InvalidateCacheRange(CommonBase, Commons * 8);
++    CHECK(CallFunctions(jit, env, CallerFuncBase, Functions, 16) == 2 * Functions);
++    CHECK(env.counters.far_link_veneers > veneers);
++    CHECK(env.counters.unlinked_far_links == 0);
++    CHECK(env.counters.blocks_invalidated >= Commons);
++
++    // More code than the cache holds: it clears and starts over in the first region.
++    CHECK(CallFunctions(jit, env, CallerFuncBase, 8 * Functions, 16) == 2 * 8 * Functions);
++    CHECK(env.counters.cache_clears > 0);
++    CHECK(env.counters.full_clears > 0);
++    CHECK(CallFunctions(jit, env, CallerFuncBase, Functions, 16) == 2 * Functions);
++}
++
++TEST_CASE("Jits on one code cache take fastmem faults in each other's blocks", "[jit_shared_cache]") {
++    // A fastmem arena of 256 KiB whose upper half is not mapped: reads there fault, take the
++    // callback and have their block compiled again without fastmem.
++    constexpr size_t ArenaBits = 18;
++    constexpr size_t ArenaSize = size_t{1} << ArenaBits;
++    constexpr u64 MappedAddress = 0x100;
++    constexpr u64 UnmappedAddress = ArenaSize / 2 + 0x100;
++    constexpr u64 MappedValue = 5;
++    constexpr u64 CallbackValue = 3;
++    void* const arena = mmap(nullptr, ArenaSize, PROT_NONE, MAP_ANON | MAP_PRIVATE, -1, 0);
++    REQUIRE(arena != MAP_FAILED);
++    REQUIRE(mprotect(arena, ArenaSize / 2, PROT_READ | PROT_WRITE) == 0);
++    std::memcpy(static_cast<char*>(arena) + MappedAddress, &MappedValue, sizeof(MappedValue));
++
++    constexpr size_t Cores = 4;
++    constexpr u64 FunctionsPerRound = 1500;
++    std::atomic<u32> increment{1};
++    std::atomic<u64> callback_reads{0};
++    std::atomic<u64> bad_sums{0};
++    const auto cache = A64::MakeSharedCodeCache();
++    std::vector<std::unique_ptr<CodeEnv>> envs;
++    std::vector<std::unique_ptr<A64::Jit>> jits;
++    for (size_t i = 0; i < Cores; ++i) {
++        envs.push_back(std::make_unique<CodeEnv>());
++        envs[i]->common_increment = &increment;
++        envs[i]->callback_value = CallbackValue;
++        envs[i]->callback_reads = &callback_reads;
++        A64::UserConfig config{};
++        config.callbacks = envs[i].get();
++        config.counters = &envs[i]->counters;
++        config.processor_id = u8(i);
++        config.shared_code_cache = cache;
++        config.code_cache_size = 16 * 1024 * 1024;
++        config.enable_cycle_counting = false;
++        config.fastmem_pointer = reinterpret_cast<uintptr_t>(arena);
++        config.fastmem_address_space_bits = ArenaBits;
++        config.silently_mirror_fastmem = false;
++        config.recompile_on_fastmem_failure = true;
++        jits.push_back(std::make_unique<A64::Jit>(config));
++        envs[i]->jit = jits[i].get();
++    }
++
++    std::vector<std::thread> threads;
++    for (size_t core = 0; core < Cores; ++core) {
++        threads.emplace_back([&, core] {
++            A64::Jit& jit = *jits[core];
++            jit.SetRegister(7, UnmappedAddress);
++            jit.SetRegister(8, MappedAddress);
++            for (u64 round = 0; round < Rounds; ++round) {
++                // Core pairs run the same functions at the same time, and each twice.
++                const u64 first = LoaderFuncBase + 32 * FunctionsPerRound * (2 * round + core % 2);
++                for (int pass = 0; pass < 2; ++pass) {
++                    const u64 sum = CallFunctions(jit, *envs[core], first, FunctionsPerRound, 32);
++                    bad_sums += sum != FunctionsPerRound * (MappedValue + CallbackValue);
++                }
++            }
++        });
++    }
++    for (std::thread& thread : threads) {
++        thread.join();
++    }
++
++    u64 recompiles = 0;
++    for (const auto& env : envs) {
++        recompiles += env->counters.fastmem_recompiles;
++    }
++    INFO("fastmem recompiles " << recompiles << ", callback reads " << callback_reads.load());
++    CHECK(bad_sums.load() == 0);
++    CHECK(callback_reads.load() == Cores * Rounds * 2 * FunctionsPerRound);
++    CHECK(recompiles >= 2 * Rounds * FunctionsPerRound);
++    jits.clear();
++    munmap(arena, ArenaSize);
++}
++
++// Hidden: compiles 300 MiB of code. Run with "[jit_large_cache]".
++namespace {
++
++constexpr u64 BlockedBase = 0x4000;  // svc #5 (its callback waits to be released); svc #0
++constexpr u64 PlainBase = 0x5000;    // svc #0
++constexpr u64 PatchedBase = 0x6000;  // movz x5, #value; svc #0
++
++/// Guest code whose svc #5 stays in its callback until released, as a slow service call does.
++class WaitEnv final : public A64::UserCallbacks {
++public:
++    A64::Jit* jit = nullptr;
++    std::optional<u32> svc;
++    A64::UserConfig::Counters counters;
++    std::atomic<bool> in_callback{false};
++    std::atomic<bool> release{false};
++    std::atomic<u64> patched_value{1};
++
++    std::optional<std::uint32_t> MemoryReadCode(u64 vaddr) override {
++        switch (vaddr) {
++        case BlockedBase: return Svc(5);
++        case PatchedBase: return Movz(5, patched_value.load());
++        default: return Svc(0);
++        }
++    }
++    u64 MemoryRead(u64, size_t) override { return 0; }
++    Vector MemoryRead128(u64) override { return {}; }
++    void MemoryWrite(u64, u64, size_t) override {}
++    void MemoryWrite128(u64, Vector) override {}
++    void CallSVC(std::uint32_t imm) override {
++        if (imm == 5) {
++            in_callback.store(true);
++            while (!release.load()) {
++                std::this_thread::sleep_for(std::chrono::milliseconds{1});
++            }
++        }
++        svc = imm;
++        jit->HaltExecution();
++    }
++    void ExceptionRaised(u64, A64::Exception) override {
++        svc = 4;
++        jit->HaltExecution();
++    }
++    void AddTicks(u64) override {}
++    u64 GetTicksRemaining() override { return 0; }
++    u64 GetCNTPCT() override { return 0; }
++};
++
++A64::UserConfig WaitConfig(WaitEnv& env, ExclusiveMonitor& monitor, std::shared_ptr<A64::SharedCodeCache> cache, u8 id) {
++    A64::UserConfig config{};
++    config.callbacks = &env;
++    config.global_monitor = &monitor;
++    config.processor_id = id;
++    config.counters = &env.counters;
++    config.shared_code_cache = std::move(cache);
++    config.code_cache_size = 16 * 1024 * 1024;
++    config.enable_cycle_counting = false;
++    return config;
++}
++
++template <typename Condition>
++bool WaitFor(Condition condition, std::chrono::milliseconds limit) {
++    const auto deadline = std::chrono::steady_clock::now() + limit;
++    while (!condition()) {
++        if (std::chrono::steady_clock::now() > deadline) {
++            return false;
++        }
++        std::this_thread::sleep_for(std::chrono::milliseconds{1});
++    }
++    return true;
++}
++
++} // namespace
++
++TEST_CASE("A Jit waiting for a cache clear returns for another halt", "[jit_shared_cache]") {
++    ExclusiveMonitor monitor{2};
++    const auto cache = A64::MakeSharedCodeCache();
++    WaitEnv blocked_env, waiting_env;
++    A64::Jit blocked{WaitConfig(blocked_env, monitor, cache, 0)};
++    A64::Jit waiting{WaitConfig(waiting_env, monitor, cache, 1)};
++    blocked_env.jit = &blocked;
++    waiting_env.jit = &waiting;
++
++    // One Jit sits in a callback of its guest code: it runs code, so a full clear has to wait for it.
++    blocked.SetPC(BlockedBase);
++    std::thread blocked_thread{[&] {
++        while (!blocked_env.svc) {
++            blocked.Run();
++        }
++    }};
++    REQUIRE(WaitFor([&] { return blocked_env.in_callback.load(); }, std::chrono::seconds{10}));
++    waiting.ClearCache();
++
++    // The other Jit waits for that clear. Asked to halt for another reason, it has to return without running.
++    waiting.SetPC(PlainBase);
++    std::atomic<bool> returned{false};
++    HaltReason reason{};
++    std::thread waiting_thread{[&] {
++        reason = waiting.Run();
++        returned.store(true);
++    }};
++    std::this_thread::sleep_for(std::chrono::milliseconds{100});
++    CHECK(!returned.load());
++    waiting.HaltExecution(HaltReason::UserDefined1);
++    const bool answered = WaitFor([&] { return returned.load(); }, std::chrono::seconds{3});
++    blocked_env.release.store(true);  // also when it failed: nothing may stay blocked
++    waiting_thread.join();
++    blocked_thread.join();
++    REQUIRE(answered);
++    CHECK(Has(reason, HaltReason::UserDefined1));
++    CHECK(!waiting_env.svc);
++    CHECK(waiting.GetPC() == PlainBase);
++
++    // With the first Jit out of its code the clear happens, and the second runs as usual.
++    while (!waiting_env.svc) {
++        waiting.Run();
++    }
++    CHECK(*waiting_env.svc == 0);
++    CHECK(blocked_env.counters.cache_clears + waiting_env.counters.cache_clears == 1);
++}
++
++TEST_CASE("One invalidation asked of every Jit of a code cache counts once", "[jit_shared_cache]") {
++    constexpr size_t Jits = 6;
++    ExclusiveMonitor monitor{Jits};
++    const auto cache = A64::MakeSharedCodeCache();
++    std::array<WaitEnv, Jits> envs;
++    std::vector<std::unique_ptr<A64::Jit>> jits;
++    for (size_t i = 0; i < Jits; ++i) {
++        jits.push_back(std::make_unique<A64::Jit>(WaitConfig(envs[i], monitor, cache, static_cast<u8>(i))));
++        envs[i].jit = jits[i].get();
++    }
++    const auto run = [&](size_t i) {
++        envs[i].svc.reset();
++        jits[i]->SetPC(PatchedBase);
++        while (!envs[i].svc) {
++            jits[i]->Run();
++        }
++        return jits[i]->GetRegister(5);
++    };
++    const auto requests = [&] {
++        u64 sum = 0;
++        for (const WaitEnv& env : envs) {
++            sum += env.counters.invalidation_requests;
++        }
++        return sum;
++    };
++    const auto invalidate_on_all = [&] {
++        for (const auto& jit : jits) {
++            jit->InvalidateCacheRange(PatchedBase, 4);
++        }
++    };
++
++    REQUIRE(run(0) == 1);
++    // The program patches the code and tells every core's Jit.
++    envs[0].patched_value = 2;
++    for (WaitEnv& env : envs) {
++        env.patched_value = 2;
++    }
++    invalidate_on_all();
++    CHECK(requests() == 1);
++    for (size_t i = 0; i < Jits; ++i) {
++        CHECK(run(i) == 2);
++    }
++    // The same range again after its block was compiled anew: a new request, once.
++    for (WaitEnv& env : envs) {
++        env.patched_value = 3;
++    }
++    invalidate_on_all();
++    CHECK(requests() == 2);
++    for (size_t i = 0; i < Jits; ++i) {
++        CHECK(run(i) == 3);
++    }
++    // Twice with no block compiled in between (patched and patched back): nothing to drop the second time,
++    // and the code that runs is the latest.
++    for (WaitEnv& env : envs) {
++        env.patched_value = 4;
++    }
++    invalidate_on_all();
++    for (WaitEnv& env : envs) {
++        env.patched_value = 5;
++    }
++    invalidate_on_all();
++    CHECK(requests() == 3);
++    for (size_t i = 0; i < Jits; ++i) {
++        CHECK(run(i) == 5);
++    }
++}
++
++TEST_CASE("A code cache of three 128 MiB regions links across them", "[.][jit_large_cache]") {
++    std::atomic<u32> increment{1};
++    CodeEnv env;
++    env.common_increment = &increment;
++    A64::UserConfig config{};
++    config.callbacks = &env;
++    config.counters = &env.counters;
++    config.code_cache_size = 384 * 1024 * 1024;
++    config.enable_cycle_counting = false;
++    A64::Jit jit{config};
++    env.jit = &jit;
++
++    // In chunks, until the code is in the third region.
++    constexpr u64 Chunk = 100000;
++    u64 functions = 0;
++    while (env.counters.code_bytes < 300ull * 1024 * 1024) {
++        REQUIRE(functions < 40 * Chunk);
++        REQUIRE(CallFunctions(jit, env, CallerFuncBase + 16 * functions, Chunk, 16) == Chunk);
++        functions += Chunk;
++    }
++    INFO("functions " << functions << ", veneers " << env.counters.far_link_veneers << ", code bytes " << env.counters.code_bytes);
++    CHECK(env.counters.cache_clears == 0);
++    CHECK(env.counters.far_link_veneers > 0);
++    CHECK(env.counters.unlinked_far_links == 0);
++    // Every function again, linked, then with new common functions in the third region.
++    CHECK(CallFunctions(jit, env, CallerFuncBase, functions, 16) == functions);
++    increment = 2;
++    jit.InvalidateCacheRange(CommonBase, Commons * 8);
++    CHECK(CallFunctions(jit, env, CallerFuncBase, functions, 16) == 2 * functions);
++    CHECK(env.counters.unlinked_far_links == 0);
++    CHECK(env.counters.cache_clears == 0);
++}
++
++#endif
 diff --git a/src/video_core/nx2_stutter_trace.cpp b/src/video_core/nx2_stutter_trace.cpp
-index 4e7ebd285f..c41379df83 100644
+index 81ceafb482..6b710960f6 100644
 --- a/src/video_core/nx2_stutter_trace.cpp
 +++ b/src/video_core/nx2_stutter_trace.cpp
 @@ -133,6 +133,10 @@ JitDelta SnapshotJit() {
@@ -2727,10 +3693,10 @@ index 4e7ebd285f..c41379df83 100644
          for (size_t index = 0; index < IdleIndex; ++index) {
              fields += fmt::format(" {}={:.1f}", category_names[index], frame.category_ms[index]);
 diff --git a/src/video_core/nx2_stutter_trace.h b/src/video_core/nx2_stutter_trace.h
-index 361a87192b..46fd2e81da 100644
+index 628944d086..0764ffebc2 100644
 --- a/src/video_core/nx2_stutter_trace.h
 +++ b/src/video_core/nx2_stutter_trace.h
-@@ -151,6 +151,12 @@ struct Totals {
+@@ -153,6 +153,12 @@ struct Totals {
      std::atomic<u64> jit_invalidated{};
      std::atomic<u64> jit_invalidated_bytes{};
      std::atomic<u64> jit_fastmem_recompiles{};
@@ -2743,7 +3709,7 @@ index 361a87192b..46fd2e81da 100644
      /// Each core's code cache in use, as last reported.
      std::array<std::atomic<u64>, 8> jit_code_bytes{};
  };
-@@ -303,6 +309,10 @@ struct JitDelta {
+@@ -305,6 +311,10 @@ struct JitDelta {
      u64 invalidated{};
      u64 invalidated_bytes{};
      u64 fastmem_recompiles{};
@@ -2754,7 +3720,7 @@ index 361a87192b..46fd2e81da 100644
  };
  
  /// Called by the CPU cores with what their JIT did since their last call, and its code cache use.
-@@ -314,11 +324,19 @@ inline void AddJit(size_t core, const JitDelta& delta, u64 code_bytes) {
+@@ -316,11 +326,19 @@ inline void AddJit(size_t core, const JitDelta& delta, u64 code_bytes) {
      g_totals.jit_invalidated.fetch_add(delta.invalidated, std::memory_order_relaxed);
      g_totals.jit_invalidated_bytes.fetch_add(delta.invalidated_bytes, std::memory_order_relaxed);
      g_totals.jit_fastmem_recompiles.fetch_add(delta.fastmem_recompiles, std::memory_order_relaxed);

@@ -21,8 +21,10 @@ the Hypervisor boots may be that fault and not the read path.
 - **What it is [code].** Upstream Lichii PR #1970 (HyperCed) adds `cpu_backend = Hvf` (value `2` in
   `qt-config.ini`). It runs the guest's AArch64 code directly on the Mac's CPU inside a Hypervisor.framework VM.
   It replaces only the JIT (dynarmic) for game code; GPU emulation, services and everything else are unchanged.
-  The PR is commit 0001 of the pinned series (`patches/lichii/0001-Merge-Lichii-PR-1970-HyperCed-…patch`), so
-  the backend is in the pinned build already, unpatched and not the default.
+  This backend was compiled into the builds pinned until 2026-12-15, which carried the whole PR; the pinned build
+  since then takes only the PR's mesh and wall clock parts (`patches/lichii/0001-…`) and not this backend.
+  Upstream has its own backend (Lichii #2254), which also takes `cpu_backend=2` and is in the pinned base; it hangs
+  every boot (section 9).
 - **How it meets the GPU's memory tracking [code].** Pages the GPU holds a copy of are write-protected (and
   read-protected under reactive flushing). A guest store to such a page traps out of the VM; the fault handler
   (`ArmHvf::HandleDataAbort`, `src/core/arm/hvf/arm_hvf.cpp`) runs that one instruction in software
@@ -214,16 +216,19 @@ the CPU).
 Smoke-test one boot of any rebuilt app before queueing a batch, and look at the recorded pictures: both
 corruptions had clean logs.
 
-## 6. What is here and how it maps onto the pinned source
+## 6. What is here and which source it fits
 
 The patches were made against the series pinned until 2026-11-19 (`8c0558a3d3` plus 8 patches); what follows
-describes that source. On the pinned series (`d2ca32974d` plus `patches/lichii/0001`-`0007`, branch `gold` in
-`build/src/lichii`) all three pass `git apply --check` (2026-11-19, not built). The three files the Hypervisor patches touch (`src/core/arm/hvf/arm_hvf.cpp`,
-`src/core/memory.cpp`, `src/core/memory.h`) are byte-identical in every commit from 0001 (`a5ec919891`, the PR
-#1970 merge) to `gold`, and in the tree (HEAD `44532bbe15`) they were made
-against. So every patch here was made against "the series from 0001 on", and all of them apply.
+describes that source. They also apply to the series pinned from 2026-11-19 to 2026-12-15 (`d2ca32974d` plus 7
+patches, the fork branch `oot26-on-mac-d2ca32974d` in `versions.lock`): all three pass `git apply --check`
+(2026-11-19, not built). The three files the Hypervisor patches touch (`src/core/arm/hvf/arm_hvf.cpp`,
+`src/core/memory.cpp`, `src/core/memory.h`) are byte-identical in every commit of that series from its 0001
+(`a5ec919891`, the PR #1970 merge) to its head, and in the tree (HEAD `44532bbe15`) they were made against. The
+pinned series on `4a95ffd493` has no `src/core/arm/hvf/` at all, so none of them applies to it; resuming this work
+starts from the series on `d2ca32974d` (the app of that build is kept as `build/keep/gold-d2ca32974d-lichii.app`,
+local).
 
-| File | What | Applies to `gold`, `gold~1`, `gold~2` |
+| File | What | Applies to the series on `d2ca32974d` (its head and the two commits before) |
 | --- | --- | --- |
 | `patches/01-count-dropped-protection.patch` | Diagnostic: warn when the handler opens a page that is cached | Yes (`git apply --check`), alone or after the experiments patch |
 | `patches/02-mark-before-protect.patch` | Mark pages before protecting them (made on top of 01; also applies alone) | Yes |
@@ -245,6 +250,13 @@ pinned app `build/app/lichii.app` with its own `lichii` binary, so it carries th
 shader caches stay valid; a different library makes the next boot compile every shader again), the pinned
 `nx2_switches.txt` (which turns on the shared JIT cache; the Hypervisor backend does not use the JIT for game code)
 and the pinned Info.plist. Specs name apps as `${REPO}/…`, which the harness expands.
+
+**With the pinned build on `4a95ffd493`** these defaults no longer fit: `./build.sh` makes `build/src/lichii` from
+the new series, which has no PR #1970 backend, so `LICHII_SRC` must name a tree of the series on `d2ca32974d`; and
+the pinned app carries a MoltenVK with another pipeline cache id (`41c2648c`) and keeps `nx2_switches.txt` in
+`Contents/Resources/`, where the builds on `d2ca32974d` had it in `Contents/MacOS/`. The base app for test apps
+would be the kept `build/keep/gold-d2ca32974d-lichii.app`; the scripts take `build/app/lichii.app` and have not been
+changed for that.
 
 **Running the scripts.** From the repository root, after `./build.sh`:
 
@@ -292,7 +304,7 @@ unless a spec sets it. `measure.py` imports `picture_score` from its own folder 
 | Item | State |
 | --- | --- |
 | Apps | None on disk: `build/hvf/` does not exist. `scripts/build-final.sh` and `scripts/build-apps.sh` rebuild them. The `app-hvf-final` of run `ab-20261119-144645` was the one `build-final.sh` makes (`build/hvf/app-hvf-final`) |
-| Source trees | No tree under `build/` carries any of these changes; `build/src/lichii` has only upstream's `EDEN_NX2_HVF_STATS` |
+| Source trees | No tree under `build/` carries any of these changes |
 | Run folders in `tools/harness/runs/` | `ab-20261117-160732` (`hvf-r1`, `hvf-r2`, `hvf-stats`), `-203916` (`hvfrace-diag`, `hvfrace-fix`), `-204540` (`hvffast-*`, 6 runs), `ab-20261118-000511` (`fin-smoke`), `-000958` (17 `fin-*` runs), `-002819` (`shards-hvf-r1`…`r10`, `shards-jit-r1`, an incomplete `shards-jit-r2`), `ab-20261119-144645` (`hv-default-1/2`, `hv-readfix-1/2`, `hv-jit-control`). Local run data, not tracked |
 
 ## 8. Not kept
@@ -305,3 +317,36 @@ unless a spec sets it. `measure.py` imports `picture_score` from its own folder 
   cave wall) found the white specks on every setup: unpatched JIT 23 of 30, JIT with mark-before-protect 27,
   Hypervisor with the render fix 30, ThinLTO JIT 29, so not a fault of the CPU backend or memory tracking. The
   specks were a MoltenVK cull-mode fault, fixed in the pinned build (`research/mesh-white-specks/`).
+
+## 9. Upstream's own backend
+
+Upstream merged its own Hypervisor backend on 2026-11-19 (Lichii #2254: `src/core/arm/hypervisor/`, `HAS_HYPERVISOR`,
+`CpuBackend::Hypervisor`, also `cpu_backend=2`). It is in the pinned base `4a95ffd493`. In this game it hangs every
+boot about 13.8 s into the map load, with a data abort from the `sdk` module (run ab-20261123-184351, local run data,
+not tracked). The owner decided against reporting it upstream and against porting PR #1970's interpreter to it
+(2026-11-23).
+
+How the two differ, read at `nx2` `148dd9c3c4` and PR #1970's head `288a8c7d86` (2026-11-23). They are independent
+implementations (`arm_hypervisor.cpp`, 531 lines, against `arm_hvf.cpp`, 808 lines).
+
+| | Upstream #2254 | PR #1970 |
+| --- | --- | --- |
+| VM | One per application process, released at process end | Static singleton, never destroyed |
+| vCPUs | One per guest core; multicore required; falls back to Dynarmic if setup fails | One per host thread; runs single-core too |
+| Fastmem | Off while the VM exists | Required; the guest tables mirror the fastmem arena |
+| Execute permission | Kept (UXN on non-executable pages) | Ignored: every mapped page executable |
+| Page-table changes | Every map, unmap or protect pauses all vCPUs and broadcasts `TLBI VMALLE1IS` | Entries written live; vCPUs kicked only when access is removed; local `TLBI VMALLE1` |
+| GPU-cache tracking | Its own page state, changed under a mutex the fault handler also takes | The fastmem state, mirrored; no lock shared with the handler (the race of section 2) |
+| Store to a GPU-cached page | Invalidates the GPU caches for that 4 KiB page, makes it writable, retries; if it stays protected, a data abort and the guest thread is suspended | Interpreted; the page stays cached |
+| Load from a GPU-cached page | Downloads the whole page and marks it read-ready; re-armed by every buffer-cache arm | One read, then the whole page opened; under reactive flushing never re-armed while cached (the suspect of section 4) |
+| SVC vectors | Parks x0 before `hvc`, because Hypervisor.framework services an `hvc` whose x0 looks like an SMCCC id | `hvc` with the guest's x0 live |
+| Preemption | `hv_vcpus_exit` and a 1 ms virtual-timer heartbeat | `hv_vcpus_exit` only |
+| An access it cannot resolve | Fails closed: the thread is suspended | Follows `cpuopt_ignore_memory_aborts` (on in the owner's config): the instruction is skipped |
+| Statistics | None | `EDEN_NX2_HVF_STATS` |
+
+What follows from the code, not tested: the race of section 2 cannot happen upstream (one lock over both steps); the
+read path of section 4 is mostly addressed upstream (whole-page download, re-armed), except that texture-cache GPU
+writes never re-arm a page. PR #1970 started from the invalidate-and-retry model and switched to interpreting for
+pages that must stay protected (its commit `f57a3a9266`); upstream turns that case into a data abort and a suspended
+thread. In PR #1970's backend, an SVC whose first argument is a pointer in the SMCCC range
+(0x84xxxxxx) could be serviced by Hypervisor.framework and skipped silently; never run.

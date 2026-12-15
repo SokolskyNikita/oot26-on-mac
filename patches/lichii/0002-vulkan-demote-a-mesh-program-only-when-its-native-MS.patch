@@ -130,10 +130,10 @@ index 42e4107dd6..cd1de34b3a 100644
  // output, task payload, offsets and indirect arguments (task + mesh). Check
  // against the final descriptor set limit without overflowing guest + auxiliary.
 diff --git a/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp b/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp
-index d06cefcc29..30d6ddca9f 100644
+index 89465efaad..b191cf407f 100644
 --- a/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp
 +++ b/src/video_core/renderer_vulkan/vk_pipeline_cache.cpp
-@@ -439,6 +439,17 @@ std::vector<u32> EmitStageSpirv(const Device& device, const Shader::Profile& pro
+@@ -458,6 +458,17 @@ std::vector<u32> EmitStageSpirv(const Device& device, const Shader::Profile& pro
                                  std::span<const u32> reference = {}) {
      auto code = EmitPipelineShader(profile, runtime_info, program, binding, shader_hash, reference);
      device.SaveShader(code);
@@ -151,7 +151,7 @@ index d06cefcc29..30d6ddca9f 100644
  
      // Text log + .spv dump. Text log is gated by gpu_log_level != Off; .spv dump
      // is independent and gated only by gpu_log_shader_dumps.
-@@ -2837,9 +2848,17 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
+@@ -3259,9 +3270,17 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
      // Experiment: EDEN_NX2_MESH_NATIVE_ALWAYS=1 hands every mesh pipeline to the driver.
      static const bool native_always{std::getenv("EDEN_NX2_MESH_NATIVE_ALWAYS") != nullptr};
      if (!native_always && !mesh_unsupported && device.IsExtMeshShaderSupported()) {
@@ -172,7 +172,7 @@ index d06cefcc29..30d6ddca9f 100644
          const auto& limits{device.GetMeshShaderProperties()};
          for (size_t index = 1; index < Maxwell::MaxShaderProgram && !mesh_unsupported; ++index) {
              const Shader::IR::Program& program{programs[index]};
-@@ -2853,40 +2872,31 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
+@@ -3275,40 +3294,31 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
                      lock_size == 0
                          ? program.shared_memory_size
                          : ((u64{program.shared_memory_size} + 3) & ~u64{3}) + lock_size};

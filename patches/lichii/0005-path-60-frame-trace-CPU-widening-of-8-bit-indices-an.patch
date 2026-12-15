@@ -1,0 +1,285 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Nikita Sokolsky <sokolx@gmail.com>
+Date: Thu, 19 Nov 2026 03:45:23 -0800
+Subject: [PATCH] path-60: frame trace, CPU widening of 8-bit indices and their
+ switches
+
+The frame trace (p60_trace.h, P60_SYNC_TRACE), CPU widening of 8-bit indices on MoltenVK (P60_UINT8_HOST) and
+P60_RUN_AHEAD. Upstream now carries the shuffle-free tensor multiply (software_hmma_stage) and the MoltenVK
+list-indirect limit itself; the bilinear stand-in upscaler (P60_OOT_BILINEAR) is not carried over.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ src/common/p60_trace.h                        | 37 +++++++++++++++++++
+ src/core/hle/service/nx2_gsv.h                |  4 +-
+ src/video_core/gpu_split.cpp                  |  8 ++++
+ src/video_core/nx2_async_readback.h           |  4 ++
+ .../renderer_vulkan/nx2_list_slots.cpp        |  8 ++++
+ .../renderer_vulkan/vk_buffer_cache.cpp       | 12 ++++++
+ .../renderer_vulkan/vk_buffer_cache.h         |  7 +++-
+ .../renderer_vulkan/vk_scheduler.cpp          |  7 ++++
+ src/video_core/renderer_vulkan/vk_scheduler.h |  9 ++++-
+ 9 files changed, 93 insertions(+), 3 deletions(-)
+ create mode 100644 src/common/p60_trace.h
+
+diff --git a/src/common/p60_trace.h b/src/common/p60_trace.h
+new file mode 100644
+index 0000000000..2a7b0ed7a2
+--- /dev/null
++++ b/src/common/p60_trace.h
+@@ -0,0 +1,37 @@
++// path-60 experiment: P60_SYNC_TRACE=<file> writes one line per synchronization event with its
++// CLOCK_UPTIME_RAW time in ns (the clock of MoltenVK's frame profiler and of the verify hook).
++#pragma once
++
++#include <cstdio>
++#include <cstdlib>
++#include <mutex>
++#include <time.h>
++
++namespace P60Trace {
++inline std::FILE* File() {
++    static std::FILE* const file = [] {
++        const char* path = std::getenv("P60_SYNC_TRACE");
++        return path ? std::fopen(path, "w") : nullptr;
++    }();
++    return file;
++}
++inline bool On() {
++    return File() != nullptr;
++}
++inline unsigned long long Now() {
++#ifdef __APPLE__
++    return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
++#else
++    return 0;
++#endif
++}
++inline void Event(const char* tag, const char* where = "-", unsigned long long a = 0,
++                  unsigned long long b = 0) {
++    if (std::FILE* const file = File()) {
++        static std::mutex mutex;
++        const unsigned long long now = Now();
++        std::scoped_lock lock{mutex};
++        std::fprintf(file, "%llu %s %s %llu %llu\n", now, tag, where, a, b);
++    }
++}
++} // namespace P60Trace
+diff --git a/src/core/hle/service/nx2_gsv.h b/src/core/hle/service/nx2_gsv.h
+index cf5d2d7a5d..a2bd7343a2 100644
+--- a/src/core/hle/service/nx2_gsv.h
++++ b/src/core/hle/service/nx2_gsv.h
+@@ -2174,7 +2174,9 @@ private:
+             // commands, then crashes, with a slow GPU). Wait for this frame too then. Not when a
+             // suspended channel brought us here: this frame can't finish before the present
+             // returns.
+-            const bool gpu_behind = frames_ahead == 1 && m_previous_fence_id < 192 &&
++            // path-60 experiment (P60_RUN_AHEAD=1): keep running a frame ahead when the GPU is behind too.
++            static const bool p60_run_ahead = std::getenv("P60_RUN_AHEAD") != nullptr;
++            const bool gpu_behind = !p60_run_ahead && frames_ahead == 1 && m_previous_fence_id < 192 &&
+                                     !system.Host1x().GetSyncpointManager().IsReadyGuest(
+                                         m_previous_fence_id, m_previous_fence_value);
+             WaitForFrame(m_previous_fence_id, m_previous_fence_value);
+diff --git a/src/video_core/gpu_split.cpp b/src/video_core/gpu_split.cpp
+index 758f8fbb6c..2243594d65 100644
+--- a/src/video_core/gpu_split.cpp
++++ b/src/video_core/gpu_split.cpp
+@@ -24,6 +24,7 @@
+ #include <string>
+ 
+ #include "common/assert.h"
++#include "common/p60_trace.h"
+ #include "common/dkb_cpu_trace.h"
+ #include "common/logging.h"
+ #include "common/scope_exit.h"
+@@ -90,11 +91,17 @@ BackIdleTrace::FrontState WaitState(DrainSite site) {
+ class CountedWait {
+ public:
+     explicit CountedWait(DrainSite site_) : site{static_cast<size_t>(site_)} {
++        if (P60Trace::On()) {
++            p60_start = P60Trace::Now();
++        }
+         if (g_acquire_counting) {
+             start = std::chrono::steady_clock::now();
+         }
+     }
+     ~CountedWait() {
++        if (p60_start) {
++            P60Trace::Event("frontwait", "-", site, P60Trace::Now() - p60_start);
++        }
+         if (!start) {
+             return;
+         }
+@@ -107,6 +114,7 @@ public:
+ 
+ private:
+     size_t site;
++    unsigned long long p60_start{};
+     std::optional<std::chrono::steady_clock::time_point> start;
+ };
+ 
+diff --git a/src/video_core/nx2_async_readback.h b/src/video_core/nx2_async_readback.h
+index 5eb51078e9..bf10f7697e 100644
+--- a/src/video_core/nx2_async_readback.h
++++ b/src/video_core/nx2_async_readback.h
+@@ -9,6 +9,7 @@
+ #include <cstdlib>
+ #include <cstring>
+ 
++#include "common/p60_trace.h"
+ #include "common/common_types.h"
+ #include "common/logging.h"
+ 
+@@ -145,6 +146,9 @@ inline void CountRead(Read kind, u64 ns) {
+ 
+ /// BufferCache::FinishReadDownloads waited ns for the host GPU.
+ inline void CountHostWait(u64 ns) {
++    if (P60Trace::On()) {
++        P60Trace::Event("hostwait", t_reading ? "reader" : "gpu-side", ns);
++    }
+     if (!t_reading) {
+         Add(g_counters.gpu_side_waits, 1);
+         Add(g_counters.gpu_side_wait_ns, ns);
+diff --git a/src/video_core/renderer_vulkan/nx2_list_slots.cpp b/src/video_core/renderer_vulkan/nx2_list_slots.cpp
+index dc7795fbc8..e4511cfb39 100644
+--- a/src/video_core/renderer_vulkan/nx2_list_slots.cpp
++++ b/src/video_core/renderer_vulkan/nx2_list_slots.cpp
+@@ -4,6 +4,7 @@
+ #include <cstring>
+ #include <utility>
+ 
++#include "common/p60_trace.h"
+ #include "common/logging.h"
+ #include "video_core/renderer_vulkan/nx2_list_slots.h"
+ #include "video_core/renderer_vulkan/vk_scheduler.h"
+@@ -263,6 +264,13 @@ void Nx2ListSlots::RecordCopies(VkBuffer src, VkBuffer dst, std::span<const VkBu
+         .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+         .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
+     };
++    if (P60Trace::On()) {
++        unsigned long long bytes = 0;
++        for (const auto& region : regions) {
++            bytes += region.size;
++        }
++        P60Trace::Event("copy", "nx2_list_slots.cpp", 254, bytes);
++    }
+     scheduler.RequestOutsideRenderPassOperationContext();
+     scheduler.Record([src, dst, list = std::vector<VkBufferCopy>(regions.begin(), regions.end())](
+                          vk::CommandBuffer cmdbuf) {
+diff --git a/src/video_core/renderer_vulkan/vk_buffer_cache.cpp b/src/video_core/renderer_vulkan/vk_buffer_cache.cpp
+index 4d2ffff5af..e6aa264412 100644
+--- a/src/video_core/renderer_vulkan/vk_buffer_cache.cpp
++++ b/src/video_core/renderer_vulkan/vk_buffer_cache.cpp
+@@ -11,6 +11,7 @@
+ #include <span>
+ #include <vector>
+ 
++#include "common/p60_trace.h"
+ #include "video_core/buffer_cache/buffer_cache_base.h"
+ #include "video_core/gpu_split.h"
+ #include "video_core/nx2_async_readback.h"
+@@ -1224,6 +1225,17 @@ void BufferCacheRuntime::CopyBuffer(VkBuffer dst_buffer, VkBuffer src_buffer,
+     if (dst_buffer == VK_NULL_HANDLE || src_buffer == VK_NULL_HANDLE) {
+         return;
+     }
++    if (P60Trace::On()) {
++        unsigned long long bytes = 0;
++        for (const auto& copy : copies) {
++            bytes += copy.size;
++        }
++        const bool stream = src_buffer == UploadPool().StreamBuf();
++        P60Trace::Event(stream && can_reorder_upload ? "copy-reordered"
++                        : stream && barrier        ? "copy-batched"
++                                                   : "copy",
++                        "buffer_cache.h", location.line(), bytes);
++    }
+     // Measuring a popular game, this number never exceeds the specified size once data is warmed up
+     boost::container::small_vector<VkBufferCopy, 8> vk_copies(copies.size());
+     std::ranges::transform(copies, vk_copies.begin(), MakeBufferCopy);
+diff --git a/src/video_core/renderer_vulkan/vk_buffer_cache.h b/src/video_core/renderer_vulkan/vk_buffer_cache.h
+index 49492c9908..1a062befd4 100644
+--- a/src/video_core/renderer_vulkan/vk_buffer_cache.h
++++ b/src/video_core/renderer_vulkan/vk_buffer_cache.h
+@@ -5,6 +5,7 @@
+ 
+ #pragma once
+ 
++#include <cstdlib>
+ #include <deque>
+ #include <limits>
+ #include <source_location>
+@@ -372,7 +373,11 @@ public:
+                                             u32 required_indices) const noexcept;
+ 
+     bool WidensUint8IndicesOnHost() const {
+-        return device.IsMoltenVK() && !device.IsExtIndexTypeUint8Supported();
++        // path-60 experiment (P60_UINT8_HOST=1): also when MoltenVK takes 8-bit indices, since it converts them
++        // with a compute dispatch at every draw, which splits the Metal render pass.
++        // Adopted 2026-11-16: on by default, P60_UINT8_HOST=0 turns it off.
++        static const bool p60_always = [] { const char* v = std::getenv("P60_UINT8_HOST"); return !v || v[0] != '0'; }();
++        return device.IsMoltenVK() && (p60_always || !device.IsExtIndexTypeUint8Supported());
+     }
+ 
+     void BindHostUint8IndexBuffer(std::span<const u8> indices);
+diff --git a/src/video_core/renderer_vulkan/vk_scheduler.cpp b/src/video_core/renderer_vulkan/vk_scheduler.cpp
+index 56fc27f0a4..116a644f0c 100644
+--- a/src/video_core/renderer_vulkan/vk_scheduler.cpp
++++ b/src/video_core/renderer_vulkan/vk_scheduler.cpp
+@@ -18,6 +18,7 @@
+ #include <boost/container/small_vector.hpp>
+ #include <fmt/format.h>
+ 
++#include "common/p60_trace.h"
+ #include "video_core/renderer_vulkan/vk_query_cache.h"
+ 
+ #include "common/logging.h"
+@@ -223,6 +224,9 @@ u64 Scheduler::Flush(VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
+     CountProfileSite("Submits", location.file_name(), location.line());
+     // When flushing, we only send data to the worker thread; no waiting is necessary.
+     const u64 signal_value = SubmitExecution(signal_semaphore, wait_semaphore);
++    if (P60Trace::On()) {
++        P60Trace::Event("flush", location.file_name(), location.line(), signal_value);
++    }
+     AllocateNewContext();
+     submitted_serial = record_serial;
+     last_flush = std::chrono::steady_clock::now();
+@@ -344,6 +348,9 @@ void Scheduler::Finish(VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
+     const bool profile = VideoCommon::Nx2Profile::Enabled();
+     const u64 start = profile ? VideoCommon::Nx2Profile::Now() : 0;
+     SubmitExecution(signal_semaphore, wait_semaphore);
++    if (P60Trace::On()) {
++        P60Trace::Event("finish", location.file_name(), location.line(), presubmit_tick);
++    }
+     Wait(presubmit_tick);
+     AllocateNewContext();
+     submitted_serial = record_serial;
+diff --git a/src/video_core/renderer_vulkan/vk_scheduler.h b/src/video_core/renderer_vulkan/vk_scheduler.h
+index 466f99a10c..299110ffe2 100644
+--- a/src/video_core/renderer_vulkan/vk_scheduler.h
++++ b/src/video_core/renderer_vulkan/vk_scheduler.h
+@@ -21,6 +21,7 @@
+ #include <span>
+ #include <vector>
+ 
++#include "common/p60_trace.h"
+ #include "common/alignment.h"
+ #include "common/common_types.h"
+ #include "common/dkb_frame_trace.h"
+@@ -502,7 +503,13 @@ public:
+             const auto sample = master_semaphore->BeginWaitSample(tick);
+             const bool can_wait = may_flush || WaitForSubmission(tick);
+             if (can_wait) {
+-                Wait(tick);
++                if (P60Trace::On() && !master_semaphore->IsFree(tick)) {
++                    const auto p60_start = P60Trace::Now();
++                    Wait(tick);
++                    P60Trace::Event("gpuwait", "-", tick, P60Trace::Now() - p60_start);
++                } else {
++                    Wait(tick);
++                }
+             }
+             master_semaphore->EndWaitSample(sample, tick, MasterSemaphore::WaitSource::Swapchain,
+                                             !can_wait);
+-- 
+2.54.0 (Apple Git-157)
+

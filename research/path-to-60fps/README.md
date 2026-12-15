@@ -9,19 +9,21 @@ under the 16.7 ms budget; the frame is longer because the GPU waits **3.9 ms** p
 commands. That hand-off is the blocker, not GPU throughput. Two attempts to shorten it changed nothing; what is left
 to try is in the to-do list.
 
-The pinned build in this repository carries the shuffle-free multiply, 8-bit index widening, list-indirect and
-keep-encoder, all on by default; the bilinear stand-in is in the build and off unless `P60_OOT_BILINEAR=1` and
-`EDEN_NX2_DLSS_REPLACEMENT=fsr` are set. Later changes and the pinned build's own numbers are in
+The pinned build in this repository carries 8-bit index widening and keep-encoder from this page, both on by
+default. Its Lichii base (`nx2` `4a95ffd493`) has upstream's own versions of the other two: a tensor multiply staged
+through workgroup memory (Lichii PRs #2772 and #2779) and list-indirect draws on MoltenVK, so the switches
+`P60_HMMA_MEM` and `P60_LIST_INDIRECT` of the measurements below no longer exist. The bilinear stand-in
+(`P60_OOT_BILINEAR`) is not in the pinned build. Later changes and the pinned build's own numbers are in
 [mac-performance](../mac-performance/README.md).
 
 Measured on an Apple M4 Pro (Mac16,8) under macOS 27.0.1, on 2026-11-16, at the Kokiri Forest spawn, 1x, handheld,
 with an earlier single-run checker. "All-in-one" is the first combined build
 (Lichii patches 0001–0005, MoltenVK patches 0001–0005 under [`patches/`](../../patches/)). Run labels such as
 `p60-a1` or `f-bil-0` name local run folders, which are not tracked. Each number is marked **measured** (with its
-run label) or **inferred**. The code is `patches/lichii/0005-…` and `patches/moltenvk/0007-…` (see "The patches");
-the scripts are in [`tools/perf`](../../tools/perf/README.md), and the readers of the frame profiler and the sync
-trace in [`tools/diag`](../../tools/diag/README.md) (`gpu.py`). `P60_*` and `MVK_P60_*` are the environment switches
-these patches add.
+run label) or **inferred**. The code was Lichii's path-60 patch of that time and `patches/moltenvk/0007-…` (see
+"The patches"); the scripts are in [`tools/perf`](../../tools/perf/README.md), and the readers of the frame profiler
+and the sync trace in [`tools/diag`](../../tools/diag/README.md) (`gpu.py`). `P60_*` and `MVK_P60_*` are the
+environment switches these patches add.
 
 ## Waterfall
 
@@ -62,18 +64,21 @@ the route).
 
 | Patch | Switch | What it does | Saving alone | Status |
 | --- | --- | --- | ---: | --- |
-| Bilinear stand-in for the handheld 3/4 upscale pass | `EDEN_NX2_DLSS_REPLACEMENT=fsr` + `P60_OOT_BILINEAR=1` | Reuses Lichii's upscale-replacement hook, but writes a bilinear scale of the game's tonemapped image: no jitter, no history, no FSR passes, no actor mesh read | 8.0 ms (FSR: 5.2) | works; changes the image; in the pinned build, off unless set |
+| Bilinear stand-in for the handheld 3/4 upscale pass | `EDEN_NX2_DLSS_REPLACEMENT=fsr` + `P60_OOT_BILINEAR=1` | Reuses Lichii's upscale-replacement hook, but writes a bilinear scale of the game's tonemapped image: no jitter, no history, no FSR passes, no actor mesh read | 8.0 ms (FSR: 5.2) | works; changes the image; not in the pinned build |
 | Keep encoder across barriers | `MVK_P60_KEEP_ENCODER=1` | MoltenVK ended the current Metal encoder at every `vkCmdPipelineBarrier` outside a render pass. Blit and plain compute encoders now stay open; the encoder waits on the other stages' fences and its own stage's barrier is set when it ends | 2.5 ms; encoders 1,073 → 701 per frame | fence logic reviewed; on by default in the pinned build since 2026-11-17 (`MVK_P60_NO_KEEP_ENCODER=1` turns it off; [emulator-options](../emulator-options/README.md)); not upstream |
 | CPU widening of 8-bit indices | `P60_UINT8_HOST=1` | Lichii's existing path, also used when MoltenVK accepts 8-bit indices. Removes 82 conversion dispatches and 82 render-pass splits per frame | 1.3 ms; render encoders 232 → 149 | on by default in the pinned build (`=0` turns it off) |
-| List-indirect on MoltenVK | `P60_LIST_INDIRECT=1` | Lichii's Ocarina feature was off because MoltenVK reports 2^30 for `maxComputeWorkGroupCount` and Lichii asks for 2^31−1. 10.9 GPU-written dispatch sizes per frame are then taken without waiting | 1.2 ms; GPU idle 3.9 → 1.5 ms | on by default in the pinned build (`=0` turns it off); a one-line fix on either side |
-| Shuffle-free HMMA | `P60_HMMA_MEM=1` | Software tensor multiply exchanges its fragments through workgroup memory with subgroup barriers instead of 48 `simd_shuffle`s per multiply | 5.7 ms; the pass 7.8 → about 2.3 ms | on by default in the pinned build (`=0` turns it off) |
-| Run a frame ahead | `P60_RUN_AHEAD=1` | Skips the extra wait for the current frame's fence at present | 0.2 ms (noise) | no gain; off |
+| List-indirect on MoltenVK | `P60_LIST_INDIRECT=1` | Lichii's Ocarina feature was off because MoltenVK reports 2^30 for `maxComputeWorkGroupCount` and Lichii asks for 2^31−1. 10.9 GPU-written dispatch sizes per frame are then taken without waiting | 1.2 ms; GPU idle 3.9 → 1.5 ms | the pinned build has upstream's own fix (Lichii accepts MoltenVK's limit), with no switch |
+| Shuffle-free HMMA | `P60_HMMA_MEM=1` | Software tensor multiply exchanges its fragments through workgroup memory with subgroup barriers instead of 48 `simd_shuffle`s per multiply | 5.7 ms; the pass 7.8 → about 2.3 ms | the pinned build has upstream's own staged multiply instead, with no switch; not compared with this one |
+| Run a frame ahead | `P60_RUN_AHEAD=1` | Skips the extra wait for the current frame's fence at present | 0.2 ms (noise) | no gain; in the pinned build, off |
 | App Nap opt-out | `MVK_P60_NO_APPNAP=1` | Measurement only, see "Measurement hazards" | | needed for clean runs with a hidden window; off unless set, and set by the pinned app's launch environment |
 | Sync trace | `P60_SYNC_TRACE=<file>` | Diagnostics only | | off unless set |
 
-Files: `patches/lichii/0005-path-60-frame-time-fixes-and-their-switches.patch` (16 files),
-`patches/moltenvk/0007-path-60-keep-the-render-encoder-across-barriers-and-.patch`, and
-`patches/moltenvk/0008-path-60-keep-encoder-on-by-default-MVK_P60_NO_KEEP_E.patch`.
+Files in the pinned build: `patches/lichii/0005-path-60-frame-trace-CPU-widening-of-8-bit-indices-an.patch` (index
+widening, run ahead, the sync trace),
+`patches/moltenvk/0007-path-60-keep-the-render-encoder-across-barriers-and-.patch` and
+`patches/moltenvk/0008-path-60-keep-encoder-on-by-default-MVK_P60_NO_KEEP_E.patch`. The multiply, list-indirect
+and the stand-in as measured here are in `patches/upstream/04a-…`, `04c-…` and the Lichii fork branch
+`oot26-on-mac-d2ca32974d` (`versions.lock`).
 
 ## What remains between 19.3 ms and 16.7 ms
 
@@ -173,9 +178,8 @@ hook's clock is.
 | 2 | Download GPU-written buffers on demand, or batch read-download copies at flush | up to 1.0 ms GPU, fewer encoders | several days in Lichii's buffer cache |
 | 3 | Occlusion-query accumulation once per command buffer instead of at every render-pass end | up to 0.5 ms | 1–2 days in MoltenVK |
 | 4 | Cheaper MoltenVK encoding of small command buffers after a sync point (0.25 ms per gap) | up to 0.5 ms | unknown |
-| 5 | Upstream-quality versions of the three overhead fixes (fix the limit check for list-indirect) | keeps 2.7 ms | 2–3 days |
-| 6 | Upstream-quality version of the shuffle-free multiply (on by default in the pinned build, about 2.3 ms for the pass) | the game's image at about the stand-in's frame time, for every user | 1–2 days to clean up |
-| 7 | Probe the 17 shuffle-using compute shaders (1.5 ms) | unknown | 1 day |
+| 5 | Upstream-quality versions of keep-encoder and 8-bit index widening (upstream has its own list-indirect fix and staged multiply) | keeps 2–2.5 ms (keep-encoder) and 1.3 ms (widening) | 2–3 days |
+| 6 | Probe the 17 shuffle-using compute shaders (1.5 ms) | unknown | 1 day |
 
 Items 1–4 together are worth more than the 2.6 ms still missing, but none is built and item 1 has no known fix.
 
@@ -196,4 +200,5 @@ Items 1–4 together are worth more than the 2.6 ms still missing, but none is b
 3. Savings alone: stand-in 8.0 ms, keep-encoder 2.5, CPU index widening 1.3, list-indirect 1.2; shuffle-free
    multiply 5.7.
 4. The largest idle gap, about 2 ms once per frame at the frame boundary, is located but not explained.
-5. The shuffle-free multiply is bit-exact and is what the pinned build uses; the stand-in is off by default.
+5. The shuffle-free multiply is bit-exact; the pinned build uses upstream's own staged multiply instead, and the
+   stand-in is not in it.

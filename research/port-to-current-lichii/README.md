@@ -1,265 +1,169 @@
-# The patch series on current Lichii: the port that became the pinned build
+# The patch series on Lichii `nx2` `4a95ffd493`: the pinned build since 2026-12-15
 
-**Question:** does current Lichii plus every change of the pinned series work, and how does it perform?
+**Question:** what does the series become on current upstream sources, and is the result at least as good as the
+build pinned before it?
 
-**Answer (2026-11-19):** yes, and the same. The series was ported from `nx2` `8c0558a3d3` (8 patches) to `nx2`
-`d2ca32974d` (7 patches; PR #2022 is in the base), measured equal to the build pinned before it in Kokiri Forest and
-Gerudo Valley with clean pictures, and made the pinned build the same day: the patches are
-[`patches/lichii/`](../../patches/lichii/) and the ids are in [versions.lock](../../versions.lock).
-
-**Names on this page.** It is the record of the comparison, so "pinned build" means the build pinned before the
-move (`8c0558a3d3` + 8 patches, kept as fork branch `oot26-on-mac`), `gold-next` is the branch that is now `gold`
-in `build/src/lichii`, `patches/lichii-next/` is now `patches/lichii/`. `build/next/` (the port's clone, app and
-private data root) and the `lichii-next-*` harness specs are not kept; each run's `result.json` holds the spec it
-ran.
+**Answer (2026-12-15):** the Lichii series is 8 patches on `nx2` `4a95ffd493`, the MoltenVK series 15 patches on an
+unchanged base, and the build measures no worse than the one pinned before it (Lichii `d2ca32974d` with 7 patches,
+MoltenVK with 12): with the shared JIT cache, walking 17.82 ms p50 against 18.34 ms, with clean pictures. That is not
+a proven gain: `tools/harness/harness.py accept` accepted none of the comparisons. The owner waived the "clear gain"
+rule for this one catch-up (decided 2026-12-15); the rule itself stands ([CLAUDE.md](../../CLAUDE.md), "Changing the
+pinned build"). The patches are [`patches/lichii/`](../../patches/lichii/) and
+[`patches/moltenvk/`](../../patches/moltenvk/), the ids are in [versions.lock](../../versions.lock).
 
 | | |
 | --- | --- |
-| Base | `zortos293/Lichii` `nx2` head `d2ca32974d439dd6d1f3ff0a2446ed9c3ab019bb`, committed 2026-11-19 10:17 UTC ("common: cap Windows zero-page unlocks at 1 MiB (#2233)") |
-| Relation to build 341 | `build-341` is `9c9a1dfa56` (2026-11-17 20:06 UTC), still the latest release. The base is 106 commits after it and 202 after the pinned base `8c0558a3d3`. No tag contains the base (`git describe`: `build-316-203-gd2ca32974d`; the only tags fetched are 316 and 341). |
-| Branch | `gold-next` in `build/next/lichii` (git-ignored clone), 7 commits, head `a1ee50a6ef9deade0080808e348b5012801ed707`, tree `e55524033edfdaa8b2a2fcdd0210830b0ff93e8e` |
-| Patches | `patches/lichii-next/0001`–`0007`, made with `git format-patch --binary --zero-commit -N d2ca32974d..gold-next`. Applied to the base the way `build.sh` applies a series (author as committer, `--committer-date-is-author-date`) they give the same commit and tree ids (checked). |
-| MoltenVK | Not touched. The port keeps the pinned library. |
+| Lichii base | `zortos293/Lichii` `nx2` `4a95ffd493` (2026-12-14) |
+| Lichii series | 8 patches, commit `e7ff5a9340`, tree `2d5a05ce17` |
+| MoltenVK base | `main` `5189f8de86`, unchanged (upstream has not moved since 2026-10-13) |
+| MoltenVK series | the 12 patches as before plus `0013`–`0015`, commit `aae6221404`, tree `100c198e6f` |
+| SPIRV-Cross | `41c2648c` (2026-12-04), set by MoltenVK patch `0014` |
+| Pipeline cache id | `41c2648c`; inputs hash `ad1f4f6b05217b6a` |
+| Toolchain | built 2026-12-15 with clang 2100.4.1.1, macOS 27.2.1, cmake 4.5.1, Homebrew qt 6.12.1, ffmpeg 9.1, openssl@3 3.5.10, sdl3 3.4.22 (the full list in `versions.lock`) |
+| Installed binaries | built from trees identical to the pinned ones, but on working branches with other commit ids: Lichii's window title and log say `78c2f65ff2-final`, where a build from `patches/` says `e7ff5a9340-gold` |
+| The build before | kept at `build/keep/gold-d2ca32974d-lichii.app` (local, not tracked; `/Applications/lichii.app.before-20261215-055603` is the same app) |
 
-## Measured against the pinned build (2026-11-19)
+## The Lichii series
 
-Run ab-20261119-051617 (pinned build) and run ab-20261119-052038 (this port), local run data, not tracked. Specs
-`tools/harness/specs/lichii-next-pinned.json` and `lichii-next-new.json`. Apple M4 Pro, Kokiri Forest, 600-frame
-phases, one warm-up discarded, three runs each. The port ran in a private data root (`build/next/data`, with a cloned
-copy of the shader cache) under its own bundle id, with the pinned MoltenVK library.
-
-| | Pinned build (`8c0558a3d3` + series) | Port (`d2ca32974d` + series) |
+| Patch | What | Relation to the series on `d2ca32974d` |
 | --- | --- | --- |
-| Walk, median frame | 19.0 / 19.4 / 19.4 ms | 19.1 / 18.7 / 18.6 ms |
-| Walk, 95th percentile | 25.3 / 25.6 / 25.7 ms | 26.2 / 24.2 / 25.3 ms |
-| Standing after the walk, median | 16.6 / 16.6 / 16.7 ms | 16.4 / 16.5 / 16.6 ms |
-| Boot | 14.5 / 16.5 / 18.6 s | 16.5 / 14.5 / 16.5 s |
-| Boot to in-game | 35.8 / 38.3 / 39.8 s | 38.6 / 35.9 / 39.5 s |
-| Memory | 20.0 GiB | 19.0–20.0 GiB |
-| Picture | clean (clipped 3.2%) | clean (clipped 3.0%; looked at) |
+| `0001-Mesh-demotion-shared-64-bit-exchange-and-Apple-arm64` | The parts of Lichii PR #1970 (HyperCed, still open, head `288a8c7d86`) the Mac build needs: mesh programs over the threadgroup memory limit emulated (`mesh_fallback_limits.h`, `EDEN_NX2_MESH_NATIVE_ALWAYS`), the mesh shader property chain, the spin-locked 64-bit shared exchange, the Apple arm64 wall clock (reads `cntvct_el0`) | Replaces the squash of the whole PR. What was left out: below |
+| `0002-vulkan-demote-a-mesh-program-only-when-its-native-MS` | Demote a mesh program only when its native threadgroup memory exceeds the device limit | unchanged |
+| `0003-native-mesh-NaN-guard-for-unwritten-vertices` | Every vertex position starts as NaN on the native mesh path | Same purpose, rewritten for upstream's new mesh prologue: the compute path has its own helper now, and the patch adds the NaN stores to the native path, branch-free, with the vertex index clamped to the last vertex |
+| `0004-core-JIT-invalidation-entry-points-for-the-debug-too` | The System-level JIT invalidation calls, the debug server's `jit_clear`, `EDEN_NX2_JIT_FLUSH_ON_STALL` | unchanged |
+| `0005-path-60-frame-trace-CPU-widening-of-8-bit-indices-an` | The frame trace (`p60_trace.h`, `P60_SYNC_TRACE`), CPU widening of 8-bit indices on MoltenVK (`P60_UINT8_HOST`, on unless `=0`), `P60_RUN_AHEAD` | Smaller: upstream now has the shuffle-free upscaler multiply and accepts MoltenVK's list-indirect limit itself, so `P60_HMMA_MEM` and `P60_LIST_INDIRECT` do not exist; the bilinear stand-in upscaler `P60_OOT_BILINEAR` is not in the build |
+| `0006-dynarmic-arm64-one-A64-code-cache-shared-by-a-proces` | One A64 code cache shared by a process's cores on arm64 ([shared-jit-cache](../shared-jit-cache/README.md)) | Re-ported: uses upstream's code-page cache, its invalidation generation counters and its `fastmem_faults` field (upstream took the x64 shared cache in commit `8ff6f22848`, a port of PR #3166), extends upstream's x86-64-only hooks to arm64, and is adapted to upstream's compacted arm64 block metadata (#2904). Now also carries the shared-cache tests (`src/dynarmic/tests/A64/block_table.cpp`, `jit_cache_replay.cpp`, the arm64 cases in `src/tests/core/jit_shared_cache.cpp`). Still switched on only by `EDEN_NX2_SHARED_JIT_CACHE=512`. KI-15 (no `ISB` on the other cores after a full clear) is unchanged |
+| `0007-vulkan-P60_RENDER_THREAD_MVK-1-lets-the-render-threa` | `P60_RENDER_THREAD_MVK=1` lets upstream's GPU render thread (setting `render_thread`, default on) run on MoltenVK, which upstream excludes in `Scheduler::DeviceSupportsRenderFollower`. Off by default | new |
+| `0008-cpmfile-ten-fetched-libraries-at-their-newest-versio` | httplib v0.70.0, VulkanMemoryAllocator v3.5.0, sirit v1.0.7, SimpleIni v4.28, Opus `8d6e81ca73`, cubeb `a68c257442`, QuaZip `2e2d636c84`, enet `5a9c537fd4`, frozen `6791f856c7`, cpp-jwt `365dcc9b84` | new; two libraries stay at Lichii's pins (below) |
 
-- **It works and it is no slower.** The differences are inside run-to-run noise; the 202 upstream commits bring no
-  measurable frame-time change at this spot with these settings.
-- **First boot in the private root:** 102.3 s to the title, 127.0 s to in-game. The copied pipeline file was
-  accepted (same MoltenVK cache id); the time is Lichii re-stamping its records and Metal compiling into an empty
-  cache of its own.
-- **The installed build's folders were not touched:** sizes, times and checksums of its shader caches, config,
-  master, saves and mods were identical before and after the port's five runs.
-- Not tested: any other area, the Hypervisor backend, the bilinear stand-in and `P60_RUN_AHEAD` (ported as text
-  only), a session longer than one walk.
+Tests on the new base: `dynarmic_tests` 151 cases, 0 failed; `jit_shared_cache_tests` 7 cases, 0 failed.
 
-## Second area: Gerudo Valley (2026-11-19)
+### What upstream now does itself
 
-Run ab-20261119-053735 (local run data, not tracked): both builds in turn, two measured runs each, the port in its
-private data root.
-
-| | Build pinned before | Port |
+| Upstream | What it does | What it replaces in the series |
 | --- | --- | --- |
-| Walk, median frame | 16.4 / 16.4 ms | 16.5 / 16.5 ms |
-| Standing, median | about 16.6 ms | about 16.6 ms |
-| Picture | clean | clean (looked at side by side) |
+| Lichii PR #3246 | Skips unchanged native uniform bank uploads with a hash per bank | Lichii PR #1902 (Terobyte, still open), which did the same and is no longer carried |
+| Lichii PRs #2772 and #2779 | The upscaler's tensor multiply staged through workgroup memory (`software_hmma_stage`) | Our shuffle-free multiply (`P60_HMMA_MEM`). Whether upstream's output is bit-identical to ours was not compared |
+| (no PR number recorded) | Accepts MoltenVK's limit for list-indirect draws | Our list-indirect switch (`P60_LIST_INDIRECT`) |
+| commit `8ff6f22848` (a port of PR #3166) and #2904 | The shared x64 JIT cache, code-page cache and generation counters; compacted arm64 block metadata | Patch `0006` builds on them instead of its own versions |
+| Lichii PR #2254 | Its own Hypervisor CPU backend (`cpu_backend=2`) | PR #1970's backend, which is not taken. Upstream's hangs every boot and is not used ([KNOWN-ISSUES.md](../../KNOWN-ISSUES.md), KI-11; [wip/hypervisor](../../wip/hypervisor/README.md)) |
+| Lichii PR #2263 | Inside an app, Lichii reads its switches file only from `Contents/Resources/nx2_switches.txt` | `build.sh` writes it there. The file takes `EDEN_NX2_*` and a few named switches only (`src/lichii/nx2_switches.h`), so `P60_*` switches go in the environment |
+| Lichii PRs #2536 and #3294 | #2536 fixes the fence thread / GPU back thread deadlock (KI-31); #3294 a second deadlock under the buffer cache lock | KI-31's planned patch. Not re-tested on this build (below) |
 
-The pictures of the two builds differ no more than two runs of one build do: in Kokiri Forest 5.0–5.4 of 255 mean
-difference between builds against 5.2–5.7 between two runs of the old one. In Gerudo Valley Link ends a walk at a
-different spot and facing each run, so the camera never lines up closely enough for a pixel comparison there.
+New upstream settings that matter here: `render_thread` (default on; refused on MoltenVK unless
+`P60_RENDER_THREAD_MVK=1`), `skip_unbuilt_mesh_draws` (default off), `use_graphics_pipeline_library` (default off).
 
-## After the move (2026-11-19)
+### What was left out of PR #1970
 
-Run ab-20261119-054806 (local run data, not tracked), spec `tools/harness/specs/pinned-validate.json`: the app
-`build.sh` makes from the moved pin, on the real folders. Walk 18.7 / 18.8 / 18.9 ms, standing 16.6 / 16.5 / 16.6 ms,
-boot to in-game 38.4 / 39.4 / 40.4 s, pictures clean (looked at). Its first boot on the real folders took 17.6 s to
-the title and 39.6 s to in-game: the stored shader caches were accepted, unlike the 102 s first boot in the empty
-private root.
+Its Hypervisor backend (`src/core/arm/hvf/`; upstream has its own), sparse textures and tile release (they need sparse
+binding, which our MoltenVK from Khronos `main` does not have: `vkQueueBindSparse` returns "Sparse binding is not
+supported"), the macOS commit room (texture-cache memory pressure; it fires only at a footprint of about 45 GiB on this
+48 GiB Mac), the per-submission buffer usage tracking and its barrier, and the profile counters. The wall clock change
+is active on every Mac, not only under the Hypervisor; its gain was never measured on its own.
 
-## What happened to each patch
+## The MoltenVK series
 
-Every commit keeps its original subject, author and author date; the committer date equals the author date.
+The 12 patches as before, plus:
 
-| Pinned patch | In `gold-next` | What happened |
-| --- | --- | --- |
-| `0001` PR #1970 (HyperCed, open) | `0001`, `ff12c242f2` | **Replaced by the PR's current head `b697762630`**, squash-merged onto the base. Two conflicts, both include lists (`texture_cache.h`, `texture_cache_base.h`), resolved by keeping both sides' includes. The commit body names the new head. |
-| `0002` mesh demotion by threadgroup size (ours) | `0002`, `3f9094eb83` | Ported cleanly (cherry-pick, no conflict, same lines). |
-| `0003` PR #2022 (RomainROCH) | – | **Dropped: merged upstream.** Its commit `f1f0dcc13a` is an ancestor of the base (merge `01ea8b2d51`); the three files it changed carry exactly the lines of the old squash (`CanSeedMeshVertexInput` in `mesh_vertex_input.h`, its use in `vk_pipeline_cache.cpp`, the test). |
-| `0004` PR #1902 (Terobyte, open) | `0003`, `37089d9bed` | **The PR's current head, which is still `c7e22dabc9`** (the head the pinned squash was made from), squash-merged onto the base. No conflict; the same lines as the old squash. |
-| `0005` NaN guard for unwritten mesh vertices (ours) | `0004`, `2552b4222d` | Ported cleanly (same lines). Upstream changed `emit_spirv_mesh.cpp` once since (`31f1378a38`, output stage buffer read-back), in other functions. |
-| `0006` frame-time fixes and `P60_*` switches (ours) | `0005`, `5e490f7ca7` | Ported cleanly: all 16 files, same lines, every switch kept. See the notes on the bilinear stand-in and on `04a`–`04c` below. |
-| `0007` JIT invalidation entry points (ours) | `0006`, `c3c8917161` | Ported cleanly (same lines). |
-| `0008` shared A64 code cache, arm64 (ours) | `0007`, `a1ee50a6ef` | **Ported with one change**, in `arm_dynarmic_64.cpp` / `.h` (below). The 15 dynarmic files, `k_process.cpp` and the stutter-trace files are byte-identical to the pinned tree: upstream has not touched `src/dynarmic` since the pinned base. |
+- `0013-mesh-subgroup-stages-as-MoltenVK-PR-2842-head-b93bde`: the subgroup-stage lines as PR #2842's head `b93bdef3`
+  has them (the same bits on Apple silicon), replacing the three lines patch `0004` added.
+- `0014-SPIRV-Cross-at-main-41c2648c-the-mesh-position-pass-`: SPIRV-Cross at `41c2648c` (2026-12-04). SPIRV-Cross
+  now flips Y for mesh position outputs itself (its PR #2757) but leaves out the clip-space depth fixup, so the mesh
+  position pass in `MVKShaderModule.mm` (from patch `0005`) adds the depth fixup always and the Y flip only when
+  SPIRV-Cross did not. Seen in the game: every mesh shader got the fixup, none lacked the expected line, the slim
+  texture pass (patch `0012`) never fell back, and the picture was correct. The generated source changes, so the
+  pipeline cache id is `41c2648c`.
+- `0015-SPIRV-Headers-SPIRV-Tools-and-cereal-at-their-heads-`: SPIRV-Headers `7944ae8122`, SPIRV-Tools `00be4b3072`,
+  cereal `22a1b369f3`.
 
-Checked for each ported commit by comparing the added and removed lines per file against the pinned commit: no
-differences except the ones listed here.
+## Where the libraries stop at older versions
 
-### PR #1970: old squash against the new head
+- **Vulkan headers.** Lichii keeps the Vulkan headers and utility libraries at its own v1.4.345: v1.4.371 drops the
+  portability subset declarations Lichii and MoltenVK use. MoltenVK keeps Vulkan-Headers, Volk and Vulkan-Tools at
+  its own pins: MoltenVK `main` does not compile against the newest Vulkan-Headers
+  (`VkPhysicalDevicePortabilitySubsetFeaturesKHR`).
+- **zstd** stays at Lichii's pin: 1.6.0 drops `ZSTD_copyCCtx` and `ZSTD_copyDCtx`, which the prebuilt `nxformat`
+  library links.
 
-The pinned squash was made from head `1f76c9ff56` (2026-11-16). The current head `b697762630` (2026-11-17) is that
-commit plus two merges of `nx2` (`ad3068b7a6`, `b697762630`); HyperCed has added no commit of his own. The PR's own
-diff (head against its merge base with `nx2`) is the same at both heads, apart from context that the `nx2` merges
-moved. The PR is 191 commits behind the base and GitHub reports it as conflicting.
+## Measured (2026-12-15)
 
-Merged onto the base, the squash changes the same 55 files with the same added and removed lines as the pinned
-`0001`, with one exception: the pinned squash removed two `.gitignore` lines (`# Python bytecode`, `__pycache__/`),
-the new one keeps them.
+Apple M4 Pro, harness, the fixed stick route (`"walk": "route"`), 600-frame phases. Run folders are local run data,
+not tracked.
 
-For `0002`, `0005` and `0006`, which build on its mesh shader code: **nothing they depend on changed.**
-`mesh_fallback_limits.h`, the demotion code in `vk_pipeline_cache.cpp`, `emit_spirv_mesh.cpp`, `emit_spirv_atomic.cpp`
-and the `spirv_emit_context` changes are line-for-line what the pinned build has, and all three patches applied
-without a conflict.
+**Against the build before, Kokiri Forest** (run ab-20261215-021322, mean of 3 alternating rounds):
 
-### The one change in the shared code cache patch
+| Build | Walk p50 | Walk p95 | Walk p99 | Stand p50 | Load | Footprint |
+| --- | --- | --- | --- | --- | --- | --- |
+| Build pinned before (`d2ca32974d` + 7, MoltenVK + 12) | 18.34 ms | 23.76 ms | 35.24 ms | 17.24 ms | 37.2 s | 20.5 GB |
+| The same source rebuilt with the 2026-12-15 toolchain | 18.35 | 23.90 | 33.91 | 17.13 | 38.0 | 20.5 |
+| `nx2` `4a95ffd493` + patches `0001`–`0005` (private JIT caches) | 18.88 | 29.06 | 47.82 | 17.12 | 40.0 | 20.1 |
+| `nx2` `4a95ffd493` + patches `0001`–`0006` (shared JIT cache) | 17.82 | 22.88 | 33.28 | 16.65 | 39.0 | 18.8 |
 
-Upstream (between the two bases) gave each core's `DynarmicCallbacks64` its own invalidation counter
-(`std::atomic<u32> code_generation`, `cached_code_generation`) so that `MemoryReadCode` re-reads its cached code page
-after `ClearInstructionCache` / `InvalidateCacheRange`, and constructs `m_cb` with `std::in_place` because the atomic
-makes the class immovable. The pinned patch solves the same problem with one process-wide counter
-(`g_code_invalidations`), because with a shared cache a core may translate code another core invalidated.
+`harness.py accept` accepted none of the three against the build before (no lower bound above 1.1). In this batch the
+harness's picture score flagged every run, the build before's too: the two lanterns in view where the fixed route
+ends put the vivid-pixel share at 0.17–0.22 %, over the 0.15 % limit. The pictures were clean by eye.
 
-In `gold-next` the process-wide counter is used and upstream's per-core pair is removed; upstream's
-`m_cb(std::in_place, *this, process)` is kept. A per-core counter alone would be wrong for the shared cache, and
-keeping both would be redundant: every bump of the per-core one is also a bump of the global one.
+**The render thread on MoltenVK** (run ab-20261215-030409, rounds 2 and 3 only, because round 1 ran on a loaded Mac;
+mean of 2):
 
-## Judgment calls
+| Map | Build | Walk p50 | Walk p95 | Walk p99 | Stand p95 |
+| --- | --- | --- | --- | --- | --- |
+| Kokiri Forest | build pinned before | 18.52 | 25.22 | 34.08 | 19.92 |
+| Kokiri Forest | new base, render thread refused (default) | 18.66 | 25.76 | 38.24 | 19.96 |
+| Kokiri Forest | new base, `P60_RENDER_THREAD_MVK=1` | 18.52 | 25.71 | 39.81 | 23.71 |
+| Hyrule Field | build pinned before | 17.38 | 23.51 | 40.04 | 17.81 |
+| Hyrule Field | new base, render thread refused (default) | 17.26 | 22.42 | 35.74 | 18.43 |
+| Hyrule Field | new base, `P60_RENDER_THREAD_MVK=1` | 16.87 | 24.26 | 44.39 | 19.15 |
 
-| Decision | Alternative |
-| --- | --- |
-| Base is the `nx2` head, not `build-341` | `build-341` (`9c9a1dfa56`), 106 commits older. The owner said "341" meaning current Lichii, and `patches/upstream/04a`–`04c` are cut for this head. |
-| #1970 and #1902 are squash merges of the PRs' current heads | Re-applying the old squashes with `git am -3`. For both PRs the result is the same lines either way (see above). |
-| `0006` is carried whole, with its switches, rather than replaced by `patches/upstream/04a`–`04c` | Using `04a`–`04c` plus a rest patch. The three split patches apply to the base, and base + `04a` + `04b` + `04c` differs from the ported `0006` in those functions only by the `P60_*` switches and comments. One functional difference is kept as the pinned build has it: `0006` lowers the list-indirect limit to 2^30 for every device, `04c` only on MoltenVK. On a Mac the two are the same. |
-| Shared cache: process-wide invalidation counter replaces upstream's per-core one | Keeping both counters. |
-| The dynarmic unit tests were built in a second build folder (`build/jit`) with the flags of `tools/jit-cache/README.md` | Not testing: the pinned flags have `LICHII_TESTS=OFF`. |
-| The dependency source cache (`.cache/cpm`, 150 MB, 19 packages) was copied from `build/src/lichii` into the new clone | Letting CPM download it again. `cpmfile.json` changed between the bases; configure fetched what was missing. |
+The render thread ran in 9 boots on MoltenVK with a correct picture and no crash, and gained nothing outside the
+spread between rounds. The switch stays in the build, off.
 
-## Old behaviour that is not in the new branch
+**The full build, four maps** (run ab-20261215-033420: both series, in a private data root, the stutter trace on, one
+run a map after a discarded first visit): walk p50 (p95) Kokiri Forest 18.57 ms (24.19), Hyrule Field 18.44 (23.12),
+Gerudo Valley 16.55 (18.53), Castle Town 21.67 (26.76). All pictures clean; the JIT totals lines show one shared
+cache. Hyrule Field without the stutter trace, run after it, two runs each: the full build 16.87 and 17.16 ms; the
+new Lichii base with the MoltenVK pinned before 16.99 and 17.14 ms. The MoltenVK changes and the library bumps were
+not compared with the build pinned before beyond this.
 
-- Nothing of the series was left out. The only dropped patch is #2022, which the base contains.
-- **Two upstream defaults changed between the bases**: `native_async_draws` default `Wait` → `Bounded`,
-  `use_asynchronous_shaders` default `false` → `true` (`src/common/settings.h`; the seed that wrote the second into a
-  new config was removed from `src/frontend_common/config.cpp`). The user's `qt-config.ini` sets both explicitly
-  (`native_async_draws=1`, `use_asynchronous_shaders=true`, both `\default=false`), so a copy of it behaves the same
-  in both builds; a fresh config would not.
-- **The bilinear stand-in (`P60_OOT_BILINEAR=1`, off unless set) is ported as text only.** Upstream reworked the
-  Ocarina upscale replacement around it (`02b6a8a55b` "replace OoT's scaled handheld upscale pass with FSR/DLSS",
-  `a6e394a9d1`, `3480adf3d8`, `53964d56fe` in `ocarina_upscale.h` and `vk_rasterizer.cpp`). The hunks sit in the same
-  places and compile; whether the stand-in still engages in handheld is not known.
-- `P60_RUN_AHEAD` (off unless set) sits in `nx2_gsv.h`, which upstream changed five times (frame pacing); same
-  caveat.
-- `.gitignore` keeps the two Python bytecode lines the pinned squash removed.
-- The built app bundles Lichii's own `libMoltenVK.dylib` (sha1 `0452365a…`), as the pinned build's raw output does;
-  the pinned library replaces it when the app is assembled (`build.sh`'s `step_app`).
+## The first boot of a new Lichii
 
-Semantic interaction of the cleanly merged patches with the 202 upstream commits was checked by reading the hunks in
-their new context and by the compiler, not by running. The areas where upstream moved most under the series:
-`buffer_cache.h` (9 upstream commits, under #1902), `vk_rasterizer.cpp` (14, under `0006`), `gpu_split.cpp` (6,
-under the frame trace), `vk_pipeline_cache.cpp` (9, under #1970 and `0002`), the texture cache (under #1970).
+On its first boot from a pipeline file an older Lichii wrote, the new Lichii logs "Uncached read texture type" and
+"Uncached read texture pixel format" errors (98–164 seen) and builds those pipelines again during play; they are gone
+on the next boot.
 
-## Cache formats and the data directory
+A test app's first boot from an empty Metal cache took 78–105 s with the new Lichii and the previous cache id, and
+213 s with a new cache id.
 
-### Formats: unchanged
+How a Lichii build treats records another build wrote (read at `d2ca32974d`; not re-read at `4a95ffd493`): Lichii
+stamps its shader sources at build time (`LoweringStamp`, `EmissionStamp`; `src/video_core/CMakeLists.txt`,
+`CMakeModules/GenerateShaderLoweringStamp.cmake`). Every stored program record with another build's stamp is lowered
+again at boot and rewritten with this build's stamp, and the other build then does the same in reverse; with
+"precache shaders" on, the precache marker is rebuilt the same way. Nothing is deleted for a stamp mismatch, but the
+caches are rewritten. So a build other than the installed one runs only in a private data root under its own
+bundle id (`tools/harness/harness.py apps make NAME --home`), never on the shared folders.
 
-| What | Old base and new base | Where |
-| --- | --- | --- |
-| Shader cache v2 log | `lichii-cache.v2.bin`, `lichii-cache.v2.driver.bin`; `FormatVersion = 2` | `src/video_core/shader_cache_v2/cache.h:28,30`, `cache_format.h:27` |
-| Vulkan pipeline cache version | `VulkanPipelineCacheVersion = 54`, compatible `{53, 52}`; file `vulkan_pipelines.fork-v54.bin` | `src/video_core/pipeline_cache_files.h:30,35,65` (`VersionedPipelineCachePath`); used at `renderer_vulkan/vk_pipeline_cache.cpp:106,1313` |
-| Precache file | `warm-compute.bin`, `WarmCacheVersion` = the pipeline cache version, `WarmBuilderVersion = 3` | `src/video_core/shader_warm/shader_warm_builder.cpp:296`, `warm_records.h:22,27` |
-| Pipeline key layout | `fixed_pipeline_state.{h,cpp}` unchanged | – |
+How the data directory is chosen (`src/common/fs/path_util.cpp`, read at `d2ca32974d`): if
+`<working directory>/user` exists, everything lives in it (portable mode; on macOS the working directory, not the
+binary's folder); otherwise `XDG_DATA_HOME`, `XDG_CACHE_HOME` and `XDG_CONFIG_HOME` (absolute paths only), each with
+`/lichii` appended, defaulting to `~/.local/share`, `~/.cache` and `~/.config`. The config file can redirect single
+folders, so a copied `qt-config.ini` must be checked for absolute paths. Metal's cache is per bundle id, outside
+both.
 
-The only change under `shader_cache_v2/` is a chunked read in `cache_file.cpp` (a MinGW fix). No file would be
-rejected or deleted for its version, and the driver pipeline file's identity comes from MoltenVK, which this port
-does not change.
+## Not verified
 
-### But the files carry two build stamps, and both differ
+- **KI-31**, the deadlock that #2536 fixes: expected fixed by the base, not re-tested, because no boots with
+  sloperinaGZ spawning actors were run. The test to run is in
+  [wip/fence-read-deadlock](../../wip/fence-read-deadlock/README.md).
+- Frame times of the installed build on the real folders on a quiet Mac: the runs after the install were taken
+  under load (Hyrule Field walk 18.2–19.4 ms, standing 16.6–16.7 ms; `TRACKER.md`, "Open").
+- Cold-boot time of the new build against the build before, beyond the single boots above.
+- The MoltenVK changes and the library bumps on their own, beyond the Hyrule Field pair above.
+- Areas other than Kokiri Forest, Hyrule Field, Gerudo Valley and Castle Town.
 
-Lichii hashes its shader sources at build time (`src/video_core/CMakeLists.txt:559–607`,
-`CMakeModules/GenerateShaderLoweringStamp.cmake`):
+## Notes for the next move
 
-| Stamp | Hash of | Pinned build | `gold-next` |
-| --- | --- | --- | --- |
-| `LoweringStamp` | `shader_recompiler/frontend/ampere/*`, `native_lowering.{cpp,h}`, `mkw_wave_workaround.h` | `0x88561304c6618a81` | `0x553dae88b1943c5f` |
-| `EmissionStamp` | the whole recompiler except the OpenGL backends, `shader_environment.{cpp,h}`, `pipeline_shader_emission.h` | `0x6a7df2967675ba5a` | `0x69492cec5635d4cb` |
-
-(Read from `build/…/generated/video_core/shader_cache_v2/lowering_stamp.h` and `shader_warm/emission_stamp.h` of the
-two build trees.) They differ because upstream changed `frontend/ampere/lower_to_maxwell.h` (+134 −65) and nine more
-recompiler files, among them `spirv_emit_context.cpp` (+63, #2103 and #2162: how bound buffers are searched on the
-select path, in task and mesh programs too) and `emit_spirv_mesh.cpp`.
-
-What a build does with a file stamped by another build:
-
-- **Program records** (`vk_pipeline_cache.cpp:1511–1574`, `shader_cache_v2/cache.cpp:80–130`): every `Program` record
-  whose stamp is not this build's is lowered again at boot ("programs of another build lowered again"), rewritten
-  with this build's stamp, and the pipeline records of programs whose lowered code or texture bound buffer changed
-  are moved to the new code (the old ones get tombstones). The next boot of the *other* build then finds all program
-  records stale and does the same in reverse.
-- **Precache** (`vk_pipeline_cache.cpp:2009–2045`, `WarmVariant`): the marker beside `warm-compute.bin` holds a hash
-  that includes `EmissionStamp`. With "precache shaders" on, a build with another stamp builds the file's compute
-  programs again and rewrites the marker; the other build then does the same. (The user's config has
-  `precache_shaders=0`; what that value selects was not looked up.)
-- **SPIR-V**: the disk cache holds guest code, not SPIR-V (`pipeline_cache_files.h:23–29`); each build emits its own.
-  Where the new emitter produces different SPIR-V for a shader, MoltenVK's pipeline cache has no entry for it and
-  translates and compiles it again, and Metal's own cache
-  (`$(getconf DARWIN_USER_CACHE_DIR)/io.github.zortos293.lichii/com.apple.metal`, per bundle id, about 1 GiB) gets a
-  second copy. How many of the game's shaders change is not known without running; #2103/#2162 change the buffer
-  search that most native programs use, so it may be most of them.
-
-### Answer
-
-**Running this build on the installed build's data directory would not delete its caches for a version mismatch, but
-it would rewrite them**: all program records restamped (and re-lowered again by the installed build at its next
-boot), pipeline records possibly moved, the precache marker replaced, `vulkan_pipelines.fork-v54.bin` saved again
-from a session of the new build, and new entries pushed into the shared 1 GiB Metal cache. It would also rewrite
-`qt-config.ini` (new key `nextendo_kept_accounts`, a 35th default hotkey). Whether the installed build would then
-have to translate every shader again was not measured and cannot be ruled out from the code. **Do not run it on the
-shared directories.**
-
-### Running it without touching the installed build's caches
-
-How the data directory is chosen (`src/common/fs/path_util.cpp:114–160`, `Reinitialize`, unchanged between the
-bases; names in `src/common/fs/fs_paths.h`: `PORTABLE_DIR "user"`, `EDEN_DIR "lichii"`, `CACHE_DIR "cache"`,
-`CONFIG_DIR "config"`, `SHADER_DIR "shader"`):
-
-1. **Portable mode:** if `<current working directory>/user` exists and is a directory, everything lives in it: data
-   in `user/`, cache in `user/cache/`, config in `user/config/`. On macOS it is the working directory, not the
-   binary's folder (the binary's folder is used on Windows only). A Finder or `open` launch has `/` as its working
-   directory, so this needs a direct start of the binary with `cwd` set.
-2. **Otherwise** `XDG_DATA_HOME`, `XDG_CACHE_HOME` and `XDG_CONFIG_HOME` (absolute paths only,
-   `GetDataDirectory`, line 383), each with `/lichii` appended; unset, they are `~/.local/share`, `~/.cache`,
-   `~/.config`. These work for any kind of launch, including through `LSEnvironment` in the app's `Info.plist`.
-
-The config file can redirect individual folders (`src/frontend_common/config.cpp:384`), so a copied `qt-config.ini`
-must be checked for absolute paths into `~/.local/share/lichii`.
-
-The Metal cache is not under either: it is per bundle id, so full isolation also needs a bundle id of its own, as
-`wip/shader-prebuild` did.
-
-`tools/harness/harness.py apps make NAME --home` makes such a test app (its own bundle id) and a private data root
-with a copy of the shader cache.
-
-## Build
-
-| | |
-| --- | --- |
-| Result | **Succeeded**, first attempt, 0 errors: configure and `cmake --build build/release --target lichii` with exactly `build.sh`'s `step_lichii` flags, 1,879 steps, about 6 minutes with ccache |
-| Binary | `build/next/lichii/build/release/bin/lichii.app/Contents/MacOS/lichii`, 51,921,072 bytes, sha1 `ad684721901a96e417a6a63be588adbe7ddf41df` |
-| Logs | `build/next/logs/lichii-configure.log`, `lichii-build.log` |
-| Tools | as `versions.lock` lists (same machine) |
-| In the binary (`strings`, not run) | `P60_HMMA_MEM`, `P60_UINT8_HOST`, `P60_LIST_INDIRECT`, `P60_OOT_BILINEAR`, `P60_RUN_AHEAD`, `P60_SYNC_TRACE`, `EDEN_NX2_SHARED_JIT_CACHE`, `EDEN_NX2_JIT_FLUSH_ON_STALL`, `EDEN_NX2_MESH_TG_LIMIT`, `EDEN_NX2_STUTTER_ALL_FRAMES`, `DYNARMIC_JIT_TRACE`, `jit_clear` |
-
-No Lichii binary was executed. `build/src/`, `build/app/`, `patches/lichii/`, `patches/moltenvk/`, `versions.lock`,
-`build.sh` and the user's Lichii folders were only read.
-
-A note for anyone repeating the clone: `build/src/lichii` is a partial clone whose config has lost its promisor
-settings, so a plain `git fetch` in it or in a copy fails with "pack has 1 unresolved delta". In the copy,
-`git config remote.origin.promisor true` and `git config extensions.partialClone origin` make the fetch work.
-
-## Tests
-
-- **`dynarmic_tests`: 144 of 144 cases pass** (201,983 assertions), also with 2 MiB code regions
-  (`DYNARMIC_ARM64_REGION_SIZE=2097152`). Built from `gold-next` in `build/next/lichii/build/jit` with the configure
-  line of `tools/jit-cache/README.md` (RelWithDebInfo, asserts on); binary `build/jit/bin/dynarmic_tests`, log
-  `build/next/logs/dynarmic_tests.log`. These run the arm64 backend as changed by the shared-cache patch, each JIT
-  with a private cache.
-- **`jit_shared_cache_tests` does not exist in this tree**, and neither do the two extra `dynarmic_tests` cases
-  (block table, JIT replay) that made 146 in `research/shared-jit-cache/`: all of them live in
-  `patches/upstream/dynarmic-pr2101-tree-shared-jit-cache-with-tests.patch`, which is cut for the PR #2101 tree. So
-  several cores on one shared cache were **not** tested on this base. The dynarmic sources are byte-identical to the
-  pinned ones, which those tests covered; the Lichii-side glue differs by the one change described above.
-- Lichii's own test target (`tests`, which has `mesh_fallback.cpp` and `mesh_vertex_input.cpp`) was not built.
-- Nothing was run in the emulator.
+- `build/src/lichii` is a partial clone whose config has lost its promisor settings, so a plain `git fetch` in it
+  or in a copy fails with "pack has 1 unresolved delta". `git config remote.origin.promisor true` and
+  `git config extensions.partialClone origin` make the fetch work.
+- `build.sh` applies a series with the author as committer and `--committer-date-is-author-date`, which reproduces
+  the commit ids in `versions.lock`; a series made on another branch gets other ids, as the installed binaries did.

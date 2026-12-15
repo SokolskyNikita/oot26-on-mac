@@ -132,7 +132,7 @@ def make(name, pinned=PINNED, apps=APPS, user_cache=None, lichii=None, moltenvk=
     return made
 
 
-PARTS = ("Contents/MacOS/lichii", "Contents/Frameworks/libMoltenVK.dylib", "Contents/MacOS/nx2_switches.txt")
+PARTS = ("Contents/MacOS/lichii", "Contents/Frameworks/libMoltenVK.dylib", "Contents/Resources/nx2_switches.txt")
 
 
 def current(app, pinned=PINNED):

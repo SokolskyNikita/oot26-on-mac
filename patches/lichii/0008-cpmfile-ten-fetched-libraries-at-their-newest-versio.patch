@@ -1,0 +1,173 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Nikita Sokolsky <sokolx@gmail.com>
+Date: Tue, 15 Dec 2026 03:34:43 -0800
+Subject: [PATCH] cpmfile: ten fetched libraries at their newest versions
+ (2026-12-15)
+
+httplib v0.70.0, VulkanMemoryAllocator v3.5.0, sirit v1.0.7, SimpleIni v4.28, and Opus 8d6e81ca73, cubeb a68c257442,
+QuaZip 2e2d636c84, enet 5a9c537fd4, frozen 6791f856c7, cpp-jwt 365dcc9b84. Left where upstream has them: Vulkan
+headers and utility libraries (v1.4.371 drops the portability subset declarations) and zstd (1.6.0 drops
+ZSTD_copyCCtx and ZSTD_copyDCtx, which the prebuilt nxformat library links).
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ cpmfile.json | 40 ++++++++++++++++++++--------------------
+ 1 file changed, 20 insertions(+), 20 deletions(-)
+
+diff --git a/cpmfile.json b/cpmfile.json
+index b20c192baa..d69a312f3a 100644
+--- a/cpmfile.json
++++ b/cpmfile.json
+@@ -32,7 +32,7 @@
+     },
+     "cpp-jwt": {
+         "find_args": "CONFIG",
+-        "hash": "d11cbd5ddb3197b4c5ca15679bcd76a49963e7b530b7dd132db91e042925efa20dfb2c24ccfbe7ef82a7012af80deff0f72ee25851312ae80381a462df8534b8",
++        "hash": "381e063d8fbe293a4e4b64a03dee401b43d26c38d6ead9d639c0fd06c79ea521158ef2e6ebf40ac8a03bae05ace8ed0248162fb4cd5ecf941c99bc5b58af50f0",
+         "min_version": "1.4",
+         "options": [
+             "CPP_JWT_USE_VENDORED_NLOHMANN_JSON OFF"
+@@ -41,11 +41,11 @@
+             "0001-fix-missing-decl.patch"
+         ],
+         "repo": "arun11299/cpp-jwt",
+-        "version": "7f24eb4c32"
++        "version": "365dcc9b84"
+     },
+     "cubeb": {
+         "find_args": "CONFIG",
+-        "hash": "8a4bcb2f83ba590f52c66626e895304a73eb61928dbc57777e1822e55378e3568366f17f9da4b80036cc2ef4ea9723c32abf6e7d9bbe00fb03654f0991596ab0",
++        "hash": "cb04698aee6829f9c574a3ced80b231f5aee70d3f19de43e9660a6e8e50250fd9a9c6d0723d2e7d374dc3d5b4a1bad16a495134ca061a69beb374869b7199386",
+         "options": [
+             "USE_SANITIZERS OFF",
+             "BUILD_TESTS OFF",
+@@ -53,7 +53,7 @@
+             "BUNDLE_SPEEX ON"
+         ],
+         "repo": "mozilla/cubeb",
+-        "version": "fa02160712"
++        "version": "a68c257442"
+     },
+     "discord-rpc": {
+         "find_args": "MODULE",
+@@ -64,10 +64,10 @@
+     },
+     "enet": {
+         "find_args": "MODULE",
+-        "hash": "a0d2fa8c957704dd49e00a726284ac5ca034b50b00d2b20a94fa1bbfbb80841467834bfdc84aa0ed0d6aab894608fd6c86c3b94eee46343f0e6d9c22e391dbf9",
++        "hash": "d303d5a8b89283776643a2fc7f1ef28abeb85fd2eb5d5e157eaf7ad7ce91b698b416561cf80390947d939b8deeccb56271171656606300b4a672fb2df57b152d",
+         "min_version": "1.3",
+         "repo": "lsalzman/enet",
+-        "version": "v1.3.18"
++        "version": "5a9c537fd4"
+     },
+     "ffmpeg": {
+         "hash": "ed177621176b3961bdcaa339187d3a7688c1c8b060b79c4bb0257cbc67ad7021ae5d5adca5303b45625abbbe3d9aafdd87ce777b8690ac295290d744c875489a",
+@@ -109,10 +109,10 @@
+         "version": "12.1.0"
+     },
+     "frozen": {
+-        "hash": "b8dfe741c82bc178dfc9749d4ab5a130cee718d9ee7b71d9b547cf5f7f23027ed0152ad250012a8546399fcc1e12187efc68d89d6731256c4d2df7d04eef8d5c",
++        "hash": "a0c1401e6f77150a7094744c282e32b267528bc4d8cd2c5a3e55e02754c73552fbde6d3ce95f25644c8da9fe43d5fb415c9d879913c8be8355935d2b094638b5",
+         "package": "frozen",
+         "repo": "serge-sans-paille/frozen",
+-        "version": "61dce5ae18"
++        "version": "6791f856c7"
+     },
+     "gamemode": {
+         "find_args": "MODULE",
+@@ -123,7 +123,7 @@
+     },
+     "httplib": {
+         "find_args": "MODULE GLOBAL",
+-        "hash": "159ed94965018f2a371d45a3bfc1961e5fb1549e501ded70a6b4532d7fe99d0579c18b5195aff6e35f96f399b426cea2650ec9fb75ef80d4c9edeccb51f2e6c9",
++        "hash": "37f4ac151ba4a012919b55998894f18ad69569ce107d629b0b0cc5d55f4cf18f6c01c1433ac836c340bf5a19091fd10cbada07d65ce39e6209e56b8ffaf40a69",
+         "options": [
+             "HTTPLIB_REQUIRE_OPENSSL ON",
+             "HTTPLIB_DISABLE_MACOSX_AUTOMATIC_ROOT_CERTIFICATES ON"
+@@ -132,7 +132,7 @@
+             "0001-mingw.patch"
+         ],
+         "repo": "yhirose/cpp-httplib",
+-        "version": "v0.46.0"
++        "version": "v0.70.0"
+     },
+     "lagoon": {
+         "hash": "b9380f99c6effaeccc6d8f81d4942e852c11ad28613df637e155451556ae5826f93765bee57a5c87a9740d2bd1db463ad0f55a947772fe9d57eeabae3efa373e",
+@@ -274,7 +274,7 @@
+     "opus": {
+         "bundled": true,
+         "find_args": "MODULE",
+-        "hash": "9506147b0de35befda8633ff272981cc2575c860874791bd455b752f797fd7dbd1079f0ba42ccdd7bb1fe6773fa5e84b3d75667c2883dd1fb2d0e4a5fa4f8387",
++        "hash": "1775fe438ef7e81835a71ac982a73988408644daa85058d8b0f4541e33b61fe17d5c6ecad74cf712aea0f5aa8dfd36cba1845610251234a6c74b383ee0ba9687",
+         "min_version": "1.3",
+         "options": [
+             "OPUS_PRESUME_NEON ON"
+@@ -285,10 +285,10 @@
+             "0002-no-install.patch"
+         ],
+         "repo": "xiph/opus",
+-        "version": "a3f0ec02b3"
++        "version": "8d6e81ca73"
+     },
+     "quazip": {
+-        "hash": "609c240c7f029ac26a37d8fbab51bc16284e05e128b78b9b9c0e95d083538c36047a67d682759ac990e4adb0eeb90f04f1ea7fe2253bbda7e7e3bcce32e53dd8",
++        "hash": "a3979fb2bfc14293de04f326a44e2f717104e9c78f21cdb9bbb4f5641bae2a9c679a056f88127e1889ff30bc5e84b31d6cbac785773766efa22e4b4fa0188baa",
+         "min_version": "1.3",
+         "options": [
+             "QUAZIP_QT_MAJOR_VERSION 6",
+@@ -298,7 +298,7 @@
+         ],
+         "package": "QuaZip-Qt6",
+         "repo": "stachenov/quazip",
+-        "version": "2e95c9001b"
++        "version": "2e2d636c84"
+     },
+     "renhdrum": {
+         "bundled": true,
+@@ -337,14 +337,14 @@
+     },
+     "simpleini": {
+         "find_args": "MODULE",
+-        "hash": "b937c18a7b6277d77ca7ebfb216af4984810f77af4c32d101b7685369a4bd5eb61406223f82698e167e6311a728d07415ab59639fdf19eff71ad6dc2abfda989",
++        "hash": "17b0a6f480cd669b79bb4fa19cbfc3b812aeda47773c1f6b008822b326b4cc475ce80066a75f06483801953179299125638270157806c758046974502b7174f5",
+         "package": "SimpleIni",
+         "repo": "brofield/simpleini",
+-        "version": "v4.25"
++        "version": "v4.28"
+     },
+     "sirit": {
+         "find_args": "CONFIG",
+-        "hash": "b7cd6885acae3fc8698288d19febba0dd45e4a02a2b6563d2eb995a988d0847046e8d16a5dea7e0bf832b4321bcec134cdbafc553f6ede039e4cf34525c5dce5",
++        "hash": "92512b9c100b9cbf98ab658eeaf04ea0fbe4a99b79cff1fabc220320b008fdf91281476bdaa835a4d2875b7826318cf7d4da293a18b6afc6845f3db969af4e3a",
+         "options": [
+             "SIRIT_USE_SYSTEM_SPIRV_HEADERS ON"
+         ],
+@@ -352,7 +352,7 @@
+             "0001-include-cstdlib.patch"
+         ],
+         "repo": "eden-emulator/sirit",
+-        "version": "v1.0.5"
++        "version": "v1.0.7"
+     },
+     "sirit-ci": {
+         "ci": true,
+@@ -392,13 +392,13 @@
+     },
+     "vulkan-memory-allocator": {
+         "find_args": "CONFIG",
+-        "hash": "deb5902ef8db0e329fbd5f3f4385eb0e26bdd9f14f3a2334823fb3fe18f36bc5d235d620d6e5f6fe3551ec3ea7038638899db8778c09f6d5c278f5ff95c3344b",
++        "hash": "ad6232fa175aea9cfd16f240eed541eb1fb86349aa98c94ae874de85dd53ae78b1db9b293556d8f178c0648e2287f63109caede8595a1ba9ff244c9ddb0b9c48",
+         "package": "VulkanMemoryAllocator",
+         "patches": [
+             "0001-macos-clang.patch"
+         ],
+         "repo": "GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator",
+-        "version": "v3.3.0"
++        "version": "v3.5.0"
+     },
+     "vulkan-utility-libraries": {
+         "hash": "114f6b237a6dcba923ccc576befb5dea3f1c9b3a30de7dc741f234a831d1c2d52d8a224afb37dd57dffca67ac0df461eaaab6a5ab5e503b393f91c166680c3e1",
+-- 
+2.54.0 (Apple Git-157)
+

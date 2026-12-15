@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Nikita Sokolsky <sokolx@gmail.com>
+Date: Tue, 15 Dec 2026 03:34:51 -0800
+Subject: [PATCH] SPIRV-Cross at main 41c2648c; the mesh position pass keeps
+ the depth fixup
+
+SPIRV-Cross flips Y for mesh position outputs itself since its PR 2757 but leaves out the clip-space depth
+fixup. The pass adds the depth fixup always and the Y flip only when SPIRV-Cross did not.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ ExternalRevisions/SPIRV-Cross_repo_revision     |  2 +-
+ MoltenVK/MoltenVK/GPUObjects/MVKShaderModule.mm | 10 +++++++---
+ 2 files changed, 8 insertions(+), 4 deletions(-)
+
+diff --git a/ExternalRevisions/SPIRV-Cross_repo_revision b/ExternalRevisions/SPIRV-Cross_repo_revision
+index ed758c41..fff5ef24 100644
+--- a/ExternalRevisions/SPIRV-Cross_repo_revision
++++ b/ExternalRevisions/SPIRV-Cross_repo_revision
+@@ -1 +1 @@
+-98cbb7c02be35364ecacc23dc0c038d2360b0ed0
++41c2648c7d1d45b9c97922af2f6ad75e26802c29
+diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKShaderModule.mm b/MoltenVK/MoltenVK/GPUObjects/MVKShaderModule.mm
+index f17538a9..8897ac61 100644
+--- a/MoltenVK/MoltenVK/GPUObjects/MVKShaderModule.mm
++++ b/MoltenVK/MoltenVK/GPUObjects/MVKShaderModule.mm
+@@ -321,13 +321,17 @@ static uint32_t getWorkgroupDimensionSize(const SPIRVWorkgroupSizeDimension& wgD
+ 		diagSrc = &diagInv;
+ 	}
+ 	string diagFlip;
+-	if ( !getenv("MVK_ALLINONE_NO_MESH_FLIP") && diagSrc->find("[[mesh]]") != string::npos && diagSrc->find("spvV.gl_Position.y = -(spvV.gl_Position.y)") == string::npos) {
++	if ( !getenv("MVK_ALLINONE_NO_MESH_FLIP") && diagSrc->find("[[mesh]]") != string::npos) {
++		// SPIRV-Cross flips Y for mesh position outputs itself since its PR 2757, but still leaves out the
++		// clip-space depth fixup: add what is missing after the position assignment.
+ 		static std::atomic<int> diagFlipCount{0};
++		const bool ownFlip = diagSrc->find("spvV.gl_Position.y = -(spvV.gl_Position.y)") != string::npos;
+ 		diagFlip = *diagSrc;
+ 		const string from = "spvV.gl_Position = gl_Position[spvVI];";
+-		const string to = "spvV.gl_Position = gl_Position[spvVI];\n        spvV.gl_Position.z = (spvV.gl_Position.z + spvV.gl_Position.w) * 0.5;       // Adjust clip-space for Metal (grass-diag)\n        spvV.gl_Position.y = -(spvV.gl_Position.y);    // Invert Y-axis for Metal (grass-diag)";
++		string to = "spvV.gl_Position = gl_Position[spvVI];\n        spvV.gl_Position.z = (spvV.gl_Position.z + spvV.gl_Position.w) * 0.5;       // Adjust clip-space for Metal (grass-diag)";
++		if ( !ownFlip ) { to += "\n        spvV.gl_Position.y = -(spvV.gl_Position.y);    // Invert Y-axis for Metal (grass-diag)"; }
+ 		size_t pos = diagFlip.find(from);
+-		if (pos != string::npos) { diagFlip.replace(pos, from.size(), to); int c = ++diagFlipCount; fprintf(stderr, "[mvk-diag] mesh position fixup added (%d mesh shaders so far)\n", c); diagSrc = &diagFlip; }
++		if (pos != string::npos) { diagFlip.replace(pos, from.size(), to); int c = ++diagFlipCount; if (c <= 3 || (c % 100) == 0) { fprintf(stderr, "[mvk-diag] mesh position fixup added (%d mesh shaders so far, Y flip by %s)\n", c, ownFlip ? "SPIRV-Cross" : "this pass"); } diagSrc = &diagFlip; }
+ 		else { fprintf(stderr, "[mvk-diag] mesh shader WITHOUT the expected flush line\n"); }
+ 	}
+ 	string diagNoOpt;
+-- 
+2.54.0 (Apple Git-157)
+

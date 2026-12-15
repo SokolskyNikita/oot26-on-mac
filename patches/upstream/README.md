@@ -1,7 +1,7 @@
 # Patches prepared for upstream
 
 Changes from the pinned build, cut to apply to the upstream projects' own branches. None has been sent as a pull
-request from here.
+request from here. The `04` patches were cut from the series as it was on Lichii `nx2` `d2ca32974d`.
 
 | File | What it is | Applies to |
 | --- | --- | --- |
@@ -14,6 +14,8 @@ request from here.
 | `04c-lichii-list-indirect-moltenvk-limit-nx2-d2ca3297.patch` | List-indirect draws enabled on MoltenVK | Lichii `nx2` `d2ca32974d` |
 | `05-moltenvk-keep-encoder-across-barriers-main-5189f8de.patch` | The Metal render encoder kept open across barriers, without the profiler and App Nap hooks | MoltenVK `main` `5189f8de` |
 
-The four `04` patches are parts of `patches/lichii/0005-…` with the `P60_*` switches removed (`04a2` also changes
-how `04a` indexes lanes); `05` is
-`patches/moltenvk/0007-…` and `0008-…` together.
+The four `04` patches are parts of that series' path-60 patch with the `P60_*` switches removed (`04a2` also
+changes how `04a` indexes lanes). Of them only `04b` is still in the pinned build (`patches/lichii/0005-…`):
+upstream has since added its own staged upscaler multiply (Lichii PRs #2772 and #2779) and accepts MoltenVK's
+list-indirect limit itself, so `04a`, `04a2` and `04c` are not in the pinned build. `05` is `patches/moltenvk/0007-…`
+and `0008-…` together.

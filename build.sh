@@ -125,7 +125,7 @@ step_app() {
   ditto "$built" "$app"
   cp -p "$lib" "$app/Contents/Frameworks/libMoltenVK.dylib"
   # Switches: the file Lichii ships, then the lines this build adds
-  { cat "$SRC/lichii/dist/nx2_switches.txt"; printf '\n'; cat "$HERE/config/nx2_switches.append.txt"; } > "$app/Contents/MacOS/nx2_switches.txt"
+  { cat "$SRC/lichii/dist/nx2_switches.txt"; printf '\n'; cat "$HERE/config/nx2_switches.append.txt"; } > "$app/Contents/Resources/nx2_switches.txt"
   # Launch environment: only for launches through Finder, Dock or `open` (a binary started directly ignores it)
   local env=$HERE/config/launch-env.txt line
   if grep -q '^[A-Za-z_]' "$env" 2>/dev/null; then

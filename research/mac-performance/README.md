@@ -7,7 +7,7 @@ remake of Ocarina of Time (title `0400486024DEC000`, game version 1.1.1) in the 
 branch `nx2`), standing at or walking from the Kokiri Forest spawn point, at 1x resolution, in handheld mode, with
 post-processing off and GPU accuracy Low. Stock Lichii build 228 stands at 39.4–39.6 ms a frame (25 fps). The
 pinned build in this repository does not hold 60 fps (16.7 ms): its standing medians are 16.4–18.9 ms and its walking
-medians 18.7–23 ms, depending on run and harness. It also removes a walk hitch of 312–960 ms, boots from an empty
+medians 17.8–23 ms, depending on run and harness. It also removes a walk hitch of 312–960 ms, boots from an empty
 Metal shader cache in about 72 s instead of about 8 minutes, and draws the foliage without the white specks that
 native mesh shaders caused.
 
@@ -42,15 +42,17 @@ stop turning into frame time.
 | 4 | 3 with keep-encoder switched on by default (2026-11-17) | 18.1 / 21.3 / 17.7 ms against 20.5 / 22.1 / 20.0 ms without it (H) | Keep-encoder became the default (`MVK_P60_NO_KEEP_ENCODER=1` turns it off) | this repository | [emulator-options](../emulator-options/README.md) |
 | 5 | + MoltenVK PR #2901 | Boot from an empty Metal cache 455–483 s → 78.8 s in the test build and 97.4–100.7 s in the pinned build without patch 0012 (71.7 s with it); first boot of a new MoltenVK on a filled cache 206 → 15.4 s; standing 17.8 ms p50 against 18.5 ms (H); 14 of 14 boots with a clean picture | Shader libraries in Lichii's pipeline file are compiled when first used, not all at boot | MoltenVK PR #2901, frankea (open) | [emulator-options](../emulator-options/README.md) |
 | 6 | + mesh cull-mode fix | Frames with white specks at the Kokiri cave wall 27 of 30 → 0 of 30, twice; standing 17.1 ms p50 (p90 20.0, p95 21.5 ms) on the warm check run (H) | A mesh pipeline applies its own cull mode instead of the one the previous draw left | this repository | [mesh-white-specks](../mesh-white-specks/README.md) |
-| 7 | + one JIT code cache shared by the six guest cores, 512 MiB (`EDEN_NX2_SHARED_JIT_CACHE=512`): **the pinned build** | Walk hitches 3 of 3 runs → 0 of 3; worst walk frame 312–645 → 51–60 ms; walk p95 46.1–51.4 → 28.1–30.1 ms; map load 26.1–26.6 → 21.8–23.6 s; memory 23.5 → 20.5 GB; standing p50 18.7–20.7 → 18.5–18.9 ms (H, three runs each) | Guest code is compiled once into one cache larger than 128 MiB instead of six times into six private 128 MiB caches | this repository: a port of Lichii PR #2101 (zortos293, x86-64 only, open) to dynarmic's arm64 backend | [shared-jit-cache](../shared-jit-cache/README.md) |
+| 7 | + one JIT code cache shared by the six guest cores, 512 MiB (`EDEN_NX2_SHARED_JIT_CACHE=512`) | Walk hitches 3 of 3 runs → 0 of 3; worst walk frame 312–645 → 51–60 ms; walk p95 46.1–51.4 → 28.1–30.1 ms; map load 26.1–26.6 → 21.8–23.6 s; memory 23.5 → 20.5 GB; standing p50 18.7–20.7 → 18.5–18.9 ms (H, three runs each) | Guest code is compiled once into one cache larger than 128 MiB instead of six times into six private 128 MiB caches | this repository: a port of Lichii PR #2101 (zortos293, x86-64 only, open) to dynarmic's arm64 backend | [shared-jit-cache](../shared-jit-cache/README.md) |
+| 8 | The series moved to Lichii `nx2` `4a95ffd493` (2026-12-14), SPIRV-Cross `41c2648c` and newer fetched libraries (2026-12-15): **the pinned build** | Walk p50 17.82 ms against 18.34 ms, p95 22.88 against 23.76 ms, standing 16.65 against 17.24 ms, footprint 18.8 against 20.5 GB (H, mean of three alternating rounds); no comparison accepted by `harness.py accept` | Upstream's own staged upscaler multiply, list-indirect acceptance and uniform bank skipping replace this repository's and PR #1902's; only the Mac parts of PR #1970 are carried | upstream Lichii; this repository's series re-ported | [port-to-current-lichii](../port-to-current-lichii/README.md) |
 
 Also measured on 2026-11-16 (V), for reference: Lichii `nx2` at `7c7f723` with the old MoltenVK ran at 46.4 ms,
 about 7 ms slower than release 228 with the same library, and at 32.3–34.2 ms with the newer SPIRV-Cross. A bilinear
-stand-in for the game's upscaling network (in the build, off by default) gives 22.0 ms alone and 19.2–19.4 ms
-standing with 3b–3d, with a softer picture.
+stand-in for the game's upscaling network (not in the pinned build) gave 22.0 ms alone and 19.2–19.4 ms standing
+with 3b–3d, with a softer picture.
 
-**Most recent confirmation** (measured 2026-11-19, H, run ab-20261119-035532, 600-frame phases, three runs each):
-the installed pinned build against a rebuild from this repository's patch series by `./build.sh`.
+**Rebuild check of the build pinned before** (measured 2026-11-19, H, run ab-20261119-035532, 600-frame phases,
+three runs each): the installed build of that day against a rebuild from the patch series by `./build.sh`. The
+measurements of the pinned build are in [port-to-current-lichii](../port-to-current-lichii/README.md).
 
 | | Installed | Rebuilt from `patches/` |
 | --- | --- | --- |
@@ -95,15 +97,16 @@ release carries this fix (see "Upstream state").
 (105 per thread) with cross-thread shuffles. Options, all measured in [path-to-60fps](../path-to-60fps/README.md):
 
 - Lichii's existing FSR 3.1 replacement (`EDEN_NX2_DLSS_REPLACEMENT=fsr`): saves 5.2 ms; not the game's image.
-- A bilinear stand-in (`P60_OOT_BILINEAR=1` with the FSR switch): saves 8.0 ms; softer image. Off by default.
-- A shuffle-free multiply through workgroup memory: saves 5.7 ms; output bit-identical to the game's. On by default.
+- A bilinear stand-in: saved 8.0 ms; softer image. Not in the pinned build.
+- A shuffle-free multiply through workgroup memory: saved 5.7 ms; output bit-identical to the game's.
 
-A normal launch of the pinned build sets one variable, the App Nap opt-out `MVK_P60_NO_APPNAP=1`, so it runs the
-game's own network with the shuffle-free multiply.
+Upstream Lichii has since added its own multiply staged through workgroup memory (Lichii PRs #2772 and #2779), which
+the pinned build uses in place of this repository's; it was not compared with ours. A normal launch of the pinned
+build sets one variable, the App Nap opt-out `MVK_P60_NO_APPNAP=1`, so it runs the game's own network.
 
 ### 3. Emulation-layer overhead (about 3.5 ms on the all-in-one)
 
-**Measured** by the same two write-ups. The all-in-one opens about 1,070 Metal encoders per frame. Three fixes are
+**Measured** by the same two write-ups. The all-in-one opens about 1,070 Metal encoders per frame. Three fixes, all
 in the pinned build:
 
 - MoltenVK ended the Metal encoder at every pipeline barrier; keeping blit and plain compute encoders open saves
@@ -111,7 +114,8 @@ in the pinned build:
   default.
 - Widening 8-bit index buffers on the CPU instead of in 82 GPU passes saves 1.3 ms.
 - Lichii's list-indirect feature was off on MoltenVK because of a limit check (MoltenVK reports 2^30, Lichii asked
-  for 2^31−1); enabling it saves 1.2 ms.
+  for 2^31−1); enabling it saved 1.2 ms. Upstream now accepts MoltenVK's limit itself, and the pinned build uses
+  that.
 
 ### 4. Native mesh shaders: three faults before the picture is right
 
@@ -121,15 +125,14 @@ native ones. Three things had to be fixed before the picture was correct (all **
 1. **`maxPushDescriptors`.** MoltenVK main reports 287; Lichii then pushes sets of 37 buffers, 5 compute pipelines
    fail and the tree canopy disappears. Capping it at 16, as the MoltenVK fork that Lichii ships already does, fixes
    it. Detail: [compute-buffer-bounds](../compute-buffer-bounds/README.md).
-2. **Subgroup stages.** PR #2842 does not list mesh and task in `subgroupSupportedStages`. Lichii then generates a
-   no-subgroups version of each mesh program in which all 32 threads work on the same element, and the canopy is
-   drawn as white blobs. Two lines in `MVKDevice.mm` fix it. Detail:
-   [mesh-native-colours](../mesh-native-colours/README.md).
+2. **Subgroup stages.** PR #2842 at `c516eb42` did not list mesh and task in `subgroupSupportedStages` (its head
+   `b93bdef3` does, and the pinned build uses its lines). Lichii then generates a no-subgroups version of each mesh
+   program in which all 32 threads work on the same element, and the canopy is drawn as white blobs. Two lines in
+   `MVKDevice.mm` fixed it. Detail: [mesh-native-colours](../mesh-native-colours/README.md).
 3. **Mesh positions.** Lichii declares the mesh position as a standalone `BuiltIn Position` output. For that form
-   SPIRV-Cross applies neither the Y flip nor the depth fixup (SPIRV-Cross issue #2717, open; the depth half is
-   **read** from `emit_mesh_outputs()`, which has no `fixup_clipspace` handling at all). Foliage is drawn upside
-   down and the ground grass is missing. Adding these two lines after the copy in the generated source gives a
-   correct picture:
+   SPIRV-Cross applied neither the Y flip nor the depth fixup (SPIRV-Cross issue #2717; the depth half was **read**
+   from `emit_mesh_outputs()`, which had no `fixup_clipspace` handling at all). Foliage is drawn upside down and the
+   ground grass is missing. Adding these two lines after the copy in the generated source gives a correct picture:
 
    ```cpp
    spvV.gl_Position = gl_Position[spvVI];
@@ -137,7 +140,10 @@ native ones. Three things had to be fixed before the picture was correct (all **
    spvV.gl_Position.y = -(spvV.gl_Position.y);
    ```
 
-   The Y line alone, without the depth line, was never tested on screen.
+   The Y line alone, without the depth line, was never tested on screen. SPIRV-Cross flips Y for these outputs
+   itself since its PR #2757 but still leaves out the depth fixup, so with the pinned SPIRV-Cross `41c2648c` the
+   rewrite adds the depth line always and the Y line only when SPIRV-Cross did not (seen in the game: every mesh
+   shader got the fixup, picture correct).
 
 ![Native mesh shaders without the position fix](shots/native-mesh-no-position-fix.png)
 
@@ -260,25 +266,26 @@ rewrites `qt-config.ini`), and settle nothing under about 1.5 ms with a single r
 
 ## Upstream state on 2026-11-19
 
-States as checked on 2026-11-19, from [TRACKER.md](../../TRACKER.md), "Upstream".
+States as checked on 2026-11-19, from [TRACKER.md](../../TRACKER.md), "Upstream"; the last column is the pinned
+build since 2026-12-15.
 
 | Number | Author | What | State | In the pinned build |
 | --- | --- | --- | --- | --- |
-| Lichii PR #1970 | HyperCed | Better macOS support with Hypervisor (native mesh shaders, per-shader fallback, Hypervisor CPU backend) | open (head now `b697762630`) | at `1f76c9ff56`, with this repository's demotion rule |
-| Lichii PR #2022 | RomainROCH | Skip failed mesh pipelines when seeding vertex-input lenders | merged 2026-11-17 | in the base `d2ca32974d` |
-| Lichii PR #1902 | Terobyte | Skip native uniform bank re-uploads whose bytes did not change | open | at `c7e22dabc9` |
+| Lichii PR #1970 | HyperCed | Better macOS support with Hypervisor (native mesh shaders, per-shader fallback, Hypervisor CPU backend) | open (head now `b697762630`) | its mesh and wall clock parts, cut from head `288a8c7d86`, with this repository's demotion rule; not its Hypervisor backend |
+| Lichii PR #2022 | RomainROCH | Skip failed mesh pipelines when seeding vertex-input lenders | merged 2026-11-17 | in the base |
+| Lichii PR #1902 | Terobyte | Skip native uniform bank re-uploads whose bytes did not change | open | not carried: upstream's own skip (Lichii PR #3246) is in the base |
 | Lichii PR #2101 | zortos293 | One x64 A64 code cache shared by a process's cores | open | ported to arm64 |
 | Lichii issue #2180 | SokolskyNikita | Shared JIT code cache for the arm64 backend: offering a PR | open, 2 bot replies | – |
 | Lichii PR #1366 | auz466 | Precompiled pipelines built from the player's own play | open | tested with 4 Mac changes (taken into the PR), not in the build |
-| MoltenVK PR #2842 | dttdrv | Add `VK_EXT_mesh_shader` support | open | at `c516eb42`; test report and the cull-mode fault posted as comments, the patch not posted; dttdrv replied that mesh and task now report subgroup support |
+| MoltenVK PR #2842 | dttdrv | Add `VK_EXT_mesh_shader` support | open | at `c516eb42`, with the subgroup stages of head `b93bdef3`; test report and the cull-mode fault posted as comments, the patch not posted; dttdrv replied that mesh and task now report subgroup support |
 | MoltenVK PR #2843 | dttdrv | Specialization constant values for array sizes | open | at `cae05219` |
 | MoltenVK PR #2897 | paulpan05 | Batch indirect-count draw conversions into one compute pass | open | at `f2594b14` |
 | MoltenVK PR #2901 | frankea | Compile pipeline cache shader libraries when first used | open | included |
 | MoltenVK PR #2905 | Rai-Aarav | Let threads sharing a pipeline cache compile concurrently | open | tested and rejected (picture corruption) |
 | MoltenVK issue #2907 | SokolskyNikita | Stack overflow in SPIRV-Cross `CFG::walk_from` on a secondary thread | open | – (the Precache shaders Always crash) |
-| SPIRV-Cross PR #2721 | tksuoran | Inline precise arithmetic helpers on MSL 3.2 | merged 2026-10-28 | through the `98cbb7c0` pin |
+| SPIRV-Cross PR #2721 | tksuoran | Inline precise arithmetic helpers on MSL 3.2 | merged 2026-10-28 | through the SPIRV-Cross pin |
 | SPIRV-Cross PR #2686 | dttdrv | Fix several mesh and task shader issues | merged 2026-10-28 | through the pin |
-| SPIRV-Cross issue #2717 | nftmago | `flip_vert_y` skips standalone mesh positions | open | worked around by a text rewrite; repro and the missing depth fixup posted as a comment |
+| SPIRV-Cross issue #2717 | nftmago | `flip_vert_y` skips standalone mesh positions | open; closed 2026-11-27 by PR #2757 (Y flip only) | the pin `41c2648c` has #2757; the text rewrite adds the depth fixup; repro and the missing depth fixup posted as a comment |
 
 - **MoltenVK is deprecated** (**read**, its README since 2026-10-13, MoltenVK #2874): community-maintained, best
   effort, with KosmicKrisp recommended on Apple silicon. Nothing has merged since. A new contribution needs a
@@ -288,16 +295,18 @@ States as checked on 2026-11-19, from [TRACKER.md](../../TRACKER.md), "Upstream"
   branch has native mesh shaders but, as far as reading it shows, neither the position fix nor the subgroup stages,
   and removes the slow-helper tag only behind `MVK_NO_OPTNONE`. That fork is where a library change has to land to
   reach users.
-- **Not offered upstream anywhere yet:** the size-based fallback rule, the NaN guard, the subgroup stages, the
-  position fix, the cull-mode fix, keep-encoder, the shuffle-free multiply, 8-bit index widening, list-indirect and
-  the push-descriptor cap. The shared JIT cache port is offered in Lichii issue #2180.
+- **Not offered upstream anywhere yet** (2026-11-19): the size-based fallback rule, the NaN guard, the subgroup
+  stages, the position fix, the cull-mode fix, keep-encoder, the shuffle-free multiply, 8-bit index widening,
+  list-indirect and the push-descriptor cap. The shared JIT cache port is offered in Lichii issue #2180. Upstream
+  Lichii has since done its own multiply and list-indirect acceptance, and #2842's head its own subgroup stages.
 
 ## Open questions
 
 1. **Stock Lichii after build 228.** Every stock comparison is against build 228 (2026-11-15); Lichii is at build
    341 as of 2026-11-19. Lichii `nx2` of 2026-11-16 was 7 ms slower than 228 with the same old MoltenVK (46.4
-   against 39.5 ms); not bisected (142 commits apart). The pinned series on `nx2` `d2ca32974d` (after build 341)
-   measured the same as on the older base ([port-to-current-lichii](../port-to-current-lichii/README.md)).
+   against 39.5 ms); not bisected (142 commits apart). The pinned series on `nx2` `4a95ffd493` (2026-12-14)
+   measures no worse than on the older base ([port-to-current-lichii](../port-to-current-lichii/README.md)), but
+   stock builds after 228 were not timed.
 2. **The CPU-to-GPU hand-off.** GPU work is 15.5–16.4 ms but standing frames are 17–19 ms. Located: a gap of about
    2 ms after the end-of-frame flush, downloads of GPU-written buffers that could happen only when needed (up to
    1.0 ms), occlusion queries that could accumulate once per command buffer (up to 0.5 ms). Whether the idle comes
@@ -314,12 +323,13 @@ States as checked on 2026-11-19, from [TRACKER.md](../../TRACKER.md), "Upstream"
 5. **Keep-encoder elsewhere.** Its code was reviewed, but on screen only the Kokiri spawn and walking routes were
    checked.
 6. **The Y flip alone**, without the depth line: claimed wrong in the SPIRV-Cross #2717 comment, never tested.
-7. **Other areas and modes.** Only Kokiri Forest (and two Gerudo Valley walks) is measured; docked mode is about
-   5 ms slower and its picture was never looked at; KosmicKrisp lacks mesh shaders
-   ([moltenvk-offramp](../moltenvk-offramp/README.md)) and was never run. Open sightings: Hyrule Field white tufts
+7. **Other areas and modes.** Only Kokiri Forest is measured in depth (plus two Gerudo Valley walks, and on
+   2026-12-15 one walk each in Hyrule Field, Gerudo Valley and Castle Town); docked mode is about 5 ms slower and
+   its picture was never looked at; KosmicKrisp lacks mesh shaders ([moltenvk-offramp](../moltenvk-offramp/README.md))
+   and was never run. Open sightings: Hyrule Field white tufts
    while shaders build, Gerudo Valley water streaks, a thin wrong fog layer over the grey grass at the spawn.
-8. **What each all-in-one piece gives.** Only the SPIRV-Cross update was measured alone; Lichii PR #1902 and MoltenVK
-   PR #2897 were never measured on their own.
+8. **What each all-in-one piece gives.** Only the SPIRV-Cross update was measured alone; Lichii PR #1902 (no longer
+   carried) and MoltenVK PR #2897 were never measured on their own.
 
 ## Detailed write-ups
 
@@ -338,7 +348,7 @@ States as checked on 2026-11-19, from [TRACKER.md](../../TRACKER.md), "Upstream"
 | Metal validation run | [metal-validation](../metal-validation/README.md) |
 | Alternatives to MoltenVK | [moltenvk-offramp](../moltenvk-offramp/README.md) |
 | nxnative evaluation | [nxnative](../nxnative/README.md) |
-| The patch series on current Lichii (the pin's base) | [port-to-current-lichii](../port-to-current-lichii/README.md) |
+| The patch series on Lichii `nx2` `4a95ffd493` (the pin's base) | [port-to-current-lichii](../port-to-current-lichii/README.md) |
 | Vulkan-to-Metal raster state check (found the cull fault) | [tools/statecheck](../../tools/statecheck/README.md) |
 | Prebuilt shaders against first-visit stutter (unfinished) | [wip/shader-prebuild](../../wip/shader-prebuild/README.md) |
 | Nvidia shaders against their Metal translations | [shader-translation](../shader-translation/README.md) |
