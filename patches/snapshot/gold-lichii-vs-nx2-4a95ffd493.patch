@@ -152,6 +152,19 @@ index b20c192baa..d69a312f3a 100644
      },
      "vulkan-utility-libraries": {
          "hash": "114f6b237a6dcba923ccc576befb5dea3f1c9b3a30de7dc741f234a831d1c2d52d8a224afb37dd57dffca67ac0df461eaaab6a5ab5e503b393f91c166680c3e1",
+diff --git a/docs/compatibility-report.md b/docs/compatibility-report.md
+index 2c9633d9d1..2c544f224b 100644
+--- a/docs/compatibility-report.md
++++ b/docs/compatibility-report.md
+@@ -18,7 +18,7 @@ Each graphics backend copies its device identity during construction while its s
+ 
+ Mods and updates use the add-on catalog's enabled entries at launch. Only their display names and version/type labels enter the draft, never their locations or file contents. Disabled entries and DLC are excluded. These are configured enabled entries, not proof that every patch applied successfully. Summaries longer than the API's 500-character limit are explicitly marked as truncated for review.
+ 
+-NUP packages select their embedded update internally, outside that catalog. Their effective game version comes from the loaded package's display-version metadata and is included as **Loaded NUP package** in the updates field. This does not guess whether a base-only package contains a separate update.
++NUP packages select their embedded update internally (the newest one Add-Ons leave on), outside that catalog. Their effective game version comes from the loaded package's display-version metadata and is included as **Loaded NUP package** in the updates field. This does not guess whether a base-only package contains a separate update.
+ 
+ `CompatibilityReporting::Dialog` owns the catalog confirmation, consent state, payload validation and asynchronous network requests. Its normal constructor creates a dedicated network manager. Requests disable cookie loading/saving, credential reuse, caching and redirects, and have a 20-second deadline and 256 KiB response bound. Only an explicit Search or Submit starts a request. Server errors are shown as local messages and known field names, never arbitrary HTML. Receipt links must match the approved HTTPS origin and report UUID path.
+ 
 diff --git a/src/common/cpu_features.cpp b/src/common/cpu_features.cpp
 index e820906764..e047258511 100644
 --- a/src/common/cpu_features.cpp
@@ -449,6 +462,209 @@ index b53a69725d..0914b47256 100644
          {"host_timing", handler(HostTiming)},
          {"render_follower", handler(RenderFollower)},
          {"read_memory", handler(ReadMemory)},
+diff --git a/src/core/file_sys/nup_container.cpp b/src/core/file_sys/nup_container.cpp
+index ac4e0041f8..4c49ffff6b 100644
+--- a/src/core/file_sys/nup_container.cpp
++++ b/src/core/file_sys/nup_container.cpp
+@@ -37,11 +37,13 @@
+ #include "common/fs/file.h"
+ #include "common/fs/path_util.h"
+ #include "common/logging.h"
++#include "common/settings.h"
+ #include "common/string_util.h"
+ #include "common/swap.h"
+ #include "core/file_sys/common_funcs.h"
+ #include "core/file_sys/content_archive.h"
+ #include "core/file_sys/control_metadata.h"
++#include "core/file_sys/patch_manager.h"
+ #include "core/file_sys/program_metadata.h"
+ #include "core/file_sys/vfs/vfs_offset.h"
+ 
+@@ -1014,7 +1016,73 @@ std::optional<u64> NupContainer::GetEditionProgramId(u64 title_id) {
+            (GetBaseTitleIDWithProgramIndex(title_id, 1) & 0x00FFFFFFFFFFFFFFULL);
+ }
+ 
++std::optional<u64> NupContainer::UpdateSettingsTitleId() {
++    if (!update_settings_title_id) {
++        update_settings_title_id = [this]() -> std::optional<u64> {
++            const auto base = FindBasePackage();
++            // A container with several programs picks its base and update per program.
++            if (status != Loader::ResultStatus::Success || !base ||
++                std::ranges::count(packages, PackageKind::Base, &PackageInfo::kind) != 1) {
++                return std::nullopt;
++            }
++            const auto exefs = GetExeFSDir(*base);
++            if (!exefs || !IsDirectoryExeFS(exefs)) {
++                return std::nullopt;
++            }
++            // Every update has to boot as the base's own program: not another program's update
++            // (a Switch 2 Edition over a Switch 1 base), and not an Edition program nested in it.
++            const u64 title_id = packages[*base].title_id;
++            if (title_id == 0) {
++                return std::nullopt;
++            }
++            for (std::size_t i = 0; i < packages.size(); ++i) {
++                if (packages[i].kind != PackageKind::Update) {
++                    continue;
++                }
++                const auto selected = SelectProgram(i);
++                if (!selected || !selected->embedded_program_path.empty() ||
++                    selected->program_id != title_id ||
++                    (selected->package_index != i && GetExeFSDir(i) != nullptr)) {
++                    return std::nullopt;
++                }
++            }
++            return title_id;
++        }();
++    }
++    return *update_settings_title_id;
++}
++
++std::optional<std::size_t> NupContainer::FindEnabledUpdatePackage() {
++    const auto title_id = UpdateSettingsTitleId();
++    if (!title_id) {
++        return FindBestUpdatePackage();
++    }
++    const auto it = Settings::values.disabled_addons.find(*title_id);
++    if (it == Settings::values.disabled_addons.end()) {
++        return FindBestUpdatePackage();
++    }
++    std::optional<std::size_t> best;
++    for (std::size_t i = 0; i < packages.size(); ++i) {
++        if (packages[i].kind != PackageKind::Update ||
++            IsUpdateDisabled(it->second, packages[i].version)) {
++            continue;
++        }
++        if (!best || packages[i].version > packages[*best].version) {
++            best = i;
++        }
++    }
++    return best;
++}
++
+ std::optional<NupContainer::ProgramSelection> NupContainer::SelectProgram() {
++    if (status != Loader::ResultStatus::Success) {
++        return std::nullopt;
++    }
++    return SelectProgram(FindEnabledUpdatePackage());
++}
++
++std::optional<NupContainer::ProgramSelection> NupContainer::SelectProgram(
++    std::optional<std::size_t> update) {
+     if (status != Loader::ResultStatus::Success) {
+         return std::nullopt;
+     }
+@@ -1040,7 +1108,6 @@ std::optional<NupContainer::ProgramSelection> NupContainer::SelectProgram() {
+             }
+         }
+     }
+-    const auto update = FindBestUpdatePackage();
+     auto base_exefs = base ? GetExeFSDir(*base) : nullptr;
+     auto update_exefs = update ? GetExeFSDir(*update) : nullptr;
+     const auto select_base = [&]() -> std::optional<ProgramSelection> {
+diff --git a/src/core/file_sys/nup_container.h b/src/core/file_sys/nup_container.h
+index 39d2aef2cd..1dbf3f82aa 100644
+--- a/src/core/file_sys/nup_container.h
++++ b/src/core/file_sys/nup_container.h
+@@ -109,7 +109,15 @@ public:
+     std::optional<std::size_t> FindBasePackage() const;
+     /// Highest version among Update packages, if any.
+     std::optional<std::size_t> FindBestUpdatePackage() const;
++    /// The title whose Add-Ons settings switch the updates off: the only base's, when it can
++    /// boot on its own and every update boots as the same program.
++    std::optional<u64> UpdateSettingsTitleId();
++    /// The update to boot: the newest one those settings leave on, as for .nx archives. A
++    /// container without such a title always boots its best update.
++    std::optional<std::size_t> FindEnabledUpdatePackage();
+     std::optional<ProgramSelection> SelectProgram();
++    /// The program to boot with this update, or with none, over the base.
++    std::optional<ProgramSelection> SelectProgram(std::optional<std::size_t> update);
+     /// Highest version of the selected Switch 2 program's marked upgrade pack, if any.
+     std::optional<std::size_t> FindUpgradePack(u64 program_id);
+ 
+@@ -183,6 +191,7 @@ private:
+     std::vector<FileNode> files;
+     std::vector<u32> children;
+     std::vector<PackageInfo> packages;
++    std::optional<std::optional<u64>> update_settings_title_id;
+ 
+     std::vector<VirtualDir> exefs_dir_cache;
+     std::vector<VirtualDir> romfs_dir_cache;
+diff --git a/src/core/file_sys/patch_manager.cpp b/src/core/file_sys/patch_manager.cpp
+index 082e2065f0..5698436621 100644
+--- a/src/core/file_sys/patch_manager.cpp
++++ b/src/core/file_sys/patch_manager.cpp
+@@ -934,6 +934,12 @@ std::vector<std::string> StoredDisabledAddons(u64 title_id, std::vector<std::str
+     return unchecked;
+ }
+ 
++bool IsUpdateDisabled(const std::vector<std::string>& disabled, u32 version) {
++    const std::string disabled_key = fmt::format("Update@{}", version);
++    return std::find(disabled.cbegin(), disabled.cend(), disabled_key) != disabled.cend() ||
++           std::find(disabled.cbegin(), disabled.cend(), "Update") != disabled.cend();
++}
++
+ namespace {
+ 
+ std::string FormatTitleVersion(u32 version) {
+@@ -994,12 +1000,6 @@ bool IsDirValidAndNonEmpty(const VirtualDir& dir) {
+     return dir != nullptr && (!dir->GetFiles().empty() || !dir->GetSubdirectories().empty());
+ }
+ 
+-bool IsVersionedExternalUpdateDisabled(const std::vector<std::string>& disabled, u32 version) {
+-    const std::string disabled_key = fmt::format("Update@{}", version);
+-    return std::find(disabled.cbegin(), disabled.cend(), disabled_key) != disabled.cend() ||
+-           std::find(disabled.cbegin(), disabled.cend(), "Update") != disabled.cend();
+-}
+-
+ std::string GetUpdateVersionStringFromSlot(const ContentProvider* provider, u64 update_tid) {
+     if (provider == nullptr) {
+         return {};
+@@ -1185,7 +1185,7 @@ std::optional<PatchManager::SelectedUpdate> PatchManager::SelectUpdate(
+     }
+     for (auto& version : versions) {
+         if (version.files[static_cast<size_t>(ContentRecordType::Program)] &&
+-            !IsVersionedExternalUpdateDisabled(disabled, version.version)) {
++            !IsUpdateDisabled(disabled, version.version)) {
+             return SelectedUpdate{nullptr, update_tid, std::move(version)};
+         }
+     }
+@@ -1841,8 +1841,7 @@ std::vector<Patch> PatchManager::GetPatches(VirtualFile update_raw) const {
+                     version_str = FormatTitleVersion(update_entry.version);
+                 }
+ 
+-                const auto update_disabled =
+-                    IsVersionedExternalUpdateDisabled(disabled, update_entry.version);
++                const auto update_disabled = IsUpdateDisabled(disabled, update_entry.version);
+ 
+                 Patch update_patch = {.enabled = !update_disabled,
+                                       .name = "Update",
+@@ -1868,8 +1867,7 @@ std::vector<Patch> PatchManager::GetPatches(VirtualFile update_raw) const {
+                     version_str = FormatTitleVersion(update_entry.version);
+                 }
+ 
+-                const auto update_disabled =
+-                    IsVersionedExternalUpdateDisabled(disabled, update_entry.version);
++                const auto update_disabled = IsUpdateDisabled(disabled, update_entry.version);
+ 
+ 
+                 Patch update_patch = {.enabled = !update_disabled,
+diff --git a/src/core/file_sys/patch_manager.h b/src/core/file_sys/patch_manager.h
+index 1d0429ca56..3565713506 100644
+--- a/src/core/file_sys/patch_manager.h
++++ b/src/core/file_sys/patch_manager.h
+@@ -68,6 +68,11 @@ struct Patch {
+ // Frontends only need to list what is unchecked.
+ [[nodiscard]] std::vector<std::string> StoredDisabledAddons(u64 title_id,
+                                                             std::vector<std::string> unchecked);
++
++// Whether a title's disabled_addons turn off its update of this version ("Update@<version>")
++// or all of its updates ("Update").
++[[nodiscard]] bool IsUpdateDisabled(const std::vector<std::string>& disabled, u32 version);
++
+ // An enabled cheat that writes code or state of an applied built-in patch. Ranges are main module
+ // offsets, end exclusive.
+ struct BuiltinCheatOverlap {
 diff --git a/src/core/hle/kernel/k_process.cpp b/src/core/hle/kernel/k_process.cpp
 index ef37dd6010..62a252176b 100644
 --- a/src/core/hle/kernel/k_process.cpp
@@ -477,6 +693,136 @@ index cf5d2d7a5d..a2bd7343a2 100644
                                      !system.Host1x().GetSyncpointManager().IsReadyGuest(
                                          m_previous_fence_id, m_previous_fence_value);
              WaitForFrame(m_previous_fence_id, m_previous_fence_value);
+diff --git a/src/core/loader/nup.cpp b/src/core/loader/nup.cpp
+index 217d31244f..05e1f26329 100644
+--- a/src/core/loader/nup.cpp
++++ b/src/core/loader/nup.cpp
+@@ -5,6 +5,9 @@
+ 
+ #include <algorithm>
+ #include <cstring>
++#include <functional>
++#include <mutex>
++#include <set>
+ 
+ #include "common/logging.h"
+ #include "common/settings.h"
+@@ -134,8 +137,9 @@ AppLoader_NUP::AppLoader_NUP(FileSys::VirtualFile file_)
+     }
+ 
+     const auto base_index = nup->FindBasePackage();
+-    const auto update_index = nup->FindBestUpdatePackage();
+-    const auto selected = nup->SelectProgram();
++    const auto update_index = nup->FindEnabledUpdatePackage();
++    boot_update_package = update_index;
++    const auto selected = nup->SelectProgram(boot_update_package);
+     if (!selected) {
+         LOG_ERROR(Loader, "NUP container has no package with a usable ExeFS");
+         return;
+@@ -252,6 +256,14 @@ AppLoader::LoadResult AppLoader_NUP::Load(Kernel::KProcess& process, Core::Syste
+     if (!has_program || secondary_loader == nullptr) {
+         return {ResultStatus::ErrorNUPNoBasePackage, {}};
+     }
++    if (const auto best = nup->FindBestUpdatePackage(); best != boot_update_package) {
++        const auto& packages = nup->GetPackages();
++        LOG_INFO(Loader, "NUP update v{} is switched off in Add-Ons; booting {}",
++                 packages[*best].version,
++                 boot_update_package
++                     ? fmt::format("update v{}", packages[*boot_update_package].version)
++                     : std::string{"the base"});
++    }
+ 
+     const auto result = secondary_loader->Load(process, system);
+     if (result.first != ResultStatus::Success) {
+@@ -301,7 +313,7 @@ ResultStatus AppLoader_NUP::VerifyIntegrity(
+ ResultStatus AppLoader_NUP::ReadRomFS(FileSys::VirtualFile& out_file) {
+     const auto base_romfs =
+         boot_base_package ? nup->GetRomFSDir(*boot_base_package) : FileSys::VirtualDir{};
+-    auto update_index = nup->FindBestUpdatePackage();
++    auto update_index = boot_update_package;
+     if (update_index && boot_base_package && *update_index != boot_program_package) {
+         const auto& packages = nup->GetPackages();
+         const u64 update_tid = packages[*update_index].title_id;
+@@ -494,10 +506,28 @@ ResultStatus AppLoader_NUP::ReadMainBuildId(Core::System& system,
+ }
+ 
+ std::optional<std::string> AppLoader_NUP::ReadContainerUpdateVersion() const {
+-    if (!has_program || !nup->FindBestUpdatePackage()) {
++    if (!has_program || !boot_update_package) {
+         return std::nullopt;
+     }
+     return display_version;
+ }
+ 
++std::vector<AppLoader_NUP::ContainerUpdate> AppLoader_NUP::ReadContainerUpdates() const {
++    std::vector<ContainerUpdate> updates;
++    if (!has_program) {
++        return updates;
++    }
++    for (const auto& package : nup->GetPackages()) {
++        if (package.kind == NupContainer::PackageKind::Update) {
++            updates.push_back({package.version, PackageDisplayVersion(package)});
++        }
++    }
++    std::ranges::sort(updates, std::ranges::greater{}, &ContainerUpdate::version);
++    return updates;
++}
++
++std::optional<u64> AppLoader_NUP::ReadContainerUpdateSettingsId() const {
++    return has_program ? nup->UpdateSettingsTitleId() : std::nullopt;
++}
++
+ } // namespace Loader
+diff --git a/src/core/loader/nup.h b/src/core/loader/nup.h
+index 6c6a5848ee..5c6434baf1 100644
+--- a/src/core/loader/nup.h
++++ b/src/core/loader/nup.h
+@@ -7,6 +7,7 @@
+ #include <optional>
+ #include <string>
+ #include <string_view>
++#include <vector>
+ 
+ #include "core/file_sys/nup_container.h"
+ #include "core/loader/loader.h"
+@@ -20,8 +21,8 @@ class NupContainer;
+ namespace Loader {
+ 
+ /// Loads a NUP (NX Package) container: loose ExeFS/RomFS trees for a base
+-/// program plus its updates in one file. The newest update package is layered
+-/// over the base; add-on content packages are served as installed add-ons.
++/// program plus its updates in one file. The newest update package left on in Add-Ons is
++/// layered over the base; add-on content packages are served as installed add-ons.
+ class AppLoader_NUP final : public AppLoader {
+ public:
+     explicit AppLoader_NUP(FileSys::VirtualFile file_);
+@@ -61,8 +62,18 @@ public:
+     ResultStatus ReadNSOModules(Modules& modules) override;
+     ResultStatus ReadMainBuildId(Core::System& system, std::array<u8, 0x20>& build_id) override;
+ 
++    /// The display version of the bundled update that boots, if one does.
+     std::optional<std::string> ReadContainerUpdateVersion() const override;
+ 
++    struct ContainerUpdate {
++        u32 version;
++        std::string display_version;
++    };
++    /// Every update in the container, newest first, whether or not Add-Ons switch it off.
++    std::vector<ContainerUpdate> ReadContainerUpdates() const;
++    /// The title whose Add-Ons settings switch the container's updates off, if they can be.
++    std::optional<u64> ReadContainerUpdateSettingsId() const;
++
+ private:
+     std::unique_ptr<FileSys::NupContainer> nup;
+     std::unique_ptr<AppLoader> secondary_loader;
+@@ -71,6 +82,7 @@ private:
+     FileSys::VirtualFile icon_file;
+     std::size_t boot_program_package{};
+     std::optional<std::size_t> boot_base_package;
++    std::optional<std::size_t> boot_update_package;
+     std::string_view embedded_program_path;
+     u64 base_title_id{};
+     u64 upgrade_program_id{};
 diff --git a/src/dynarmic/src/dynarmic/backend/arm64/a32_address_space.cpp b/src/dynarmic/src/dynarmic/backend/arm64/a32_address_space.cpp
 index ae3e69239c..2a0e094fcb 100644
 --- a/src/dynarmic/src/dynarmic/backend/arm64/a32_address_space.cpp
@@ -3320,6 +3666,135 @@ index 075a32c21d..943ea24cf1 100644
      )
  endif()
  
+diff --git a/src/lichii/configuration/configure_per_game_addons.cpp b/src/lichii/configuration/configure_per_game_addons.cpp
+index 4c10932ddb..4f8afde483 100644
+--- a/src/lichii/configuration/configure_per_game_addons.cpp
++++ b/src/lichii/configuration/configure_per_game_addons.cpp
+@@ -29,6 +29,7 @@
+ #include "core/core.h"
+ #include "core/file_sys/patch_manager.h"
+ #include "core/loader/loader.h"
++#include "core/loader/nup.h"
+ #include "frontend_common/mod_manager.h"
+ #include "qt_common/abstract/frontend.h"
+ #include "qt_common/config/uisettings.h"
+@@ -108,7 +109,8 @@ void ConfigurePerGameAddons::OnItemChanged(QStandardItem* item) {
+ 
+ QString ConfigurePerGameAddons::AddonKey(const QStandardItem& item) {
+     const auto version = item.data(NUMERIC_VERSION);
+-    if (version.isValid() && item.text() == QStringLiteral("Update")) {
++    if (version.isValid() &&
++        item.data(PATCH_TYPE).toInt() == static_cast<int>(FileSys::PatchType::Update)) {
+         return QStringLiteral("Update@%1").arg(version.toUInt());
+     }
+     return item.text();
+@@ -128,10 +130,30 @@ void ConfigurePerGameAddons::ApplyConfiguration() {
+     auto& stored = Settings::values.disabled_addons;
+     const auto previous = stored.find(title_id);
+     if (!show_installed_updates && previous != stored.end()) {
++        // Checkable container update rows own their Update@<version> keys, and a stored Update
++        // once one of them is switched back on.
++        const auto own = [this](std::string_view key) {
++            return std::ranges::any_of(container_update_versions, [key](u32 version) {
++                return key == fmt::format("Update@{}", version);
++            });
++        };
++        const bool keep_update =
++            container_update_versions.empty() ||
++            (std::ranges::find(previous->second, "Update") != previous->second.end() &&
++             std::ranges::count_if(disabled_addons, own) ==
++                 std::ssize(container_update_versions));
++        if (keep_update) {
++            std::erase_if(disabled_addons, own);
++        }
+         std::ranges::copy_if(previous->second, std::back_inserter(disabled_addons),
+-                             [](std::string_view key) {
+-                                 return key == "Update" || key == "Update (NAND)" ||
+-                                        key == "Update (SDMC)" || key.starts_with("Update@");
++                             [&](std::string_view key) {
++                                 if (key == "Update (NAND)" || key == "Update (SDMC)") {
++                                     return true;
++                                 }
++                                 if (keep_update) {
++                                     return key == "Update" || key.starts_with("Update@");
++                                 }
++                                 return key.starts_with("Update@") && !own(key);
+                              });
+     }
+     std::ranges::sort(disabled_addons);
+@@ -374,8 +396,31 @@ void ConfigurePerGameAddons::LoadConfiguration() {
+ 
+     bool has_enabled_update = false;
+ 
+-    if (const auto version = loader->ReadContainerUpdateVersion()) {
+-        const auto format = QString::fromStdString(Loader::GetFileTypeString(loader->GetFileType()));
++    const auto* const nup = loader->GetFileType() == Loader::FileType::NUP
++                                ? static_cast<const Loader::AppLoader_NUP*>(loader.get())
++                                : nullptr;
++    container_update_versions.clear();
++    const auto format = QString::fromStdString(Loader::GetFileTypeString(loader->GetFileType()));
++    if (nup && nup->ReadContainerUpdateSettingsId() == title_id &&
++        !nup->ReadContainerUpdates().empty()) {
++        const auto stored = Settings::values.disabled_addons.find(title_id);
++        for (const auto& update : nup->ReadContainerUpdates()) {
++            container_update_versions.push_back(update.version);
++            auto* const name = new QStandardItem(tr("Update (%1)").arg(format));
++            name->setData(static_cast<int>(FileSys::PatchType::Update), PATCH_TYPE);
++            name->setData(static_cast<quint32>(update.version), NUMERIC_VERSION);
++            name->setToolTip(tr("This update is part of the game file."));
++            name->setCheckable(true);
++            const bool off = stored != Settings::values.disabled_addons.end() &&
++                             FileSys::IsUpdateDisabled(stored->second, update.version);
++            const auto check_state = off ? Qt::Unchecked : Qt::Checked;
++            name->setCheckState(check_state);
++            name->setData(static_cast<int>(check_state), LOADED_CHECK_STATE);
++            list_items.push_back(QList<QStandardItem*>{
++                name, new QStandardItem{QString::fromStdString(update.display_version)}});
++            item_model->appendRow(list_items.back());
++        }
++    } else if (const auto version = loader->ReadContainerUpdateVersion()) {
+         auto* const name = new QStandardItem(tr("Update (%1)").arg(format));
+         name->setData(static_cast<int>(FileSys::PatchType::Update), PATCH_TYPE);
+         name->setToolTip(tr("This update is part of the game file."));
+diff --git a/src/lichii/configuration/configure_per_game_addons.h b/src/lichii/configuration/configure_per_game_addons.h
+index cd0b96629f..9279fdfc4d 100644
+--- a/src/lichii/configuration/configure_per_game_addons.h
++++ b/src/lichii/configuration/configure_per_game_addons.h
+@@ -90,6 +90,7 @@ private:
+     std::vector<QList<QStandardItem*>> list_items;
+     std::vector<QStandardItem*> update_items;
+     bool show_installed_updates = true;
++    std::vector<u32> container_update_versions;
+ 
+     Core::System& system;
+ };
+diff --git a/src/lichii/main_window.cpp b/src/lichii/main_window.cpp
+index 274dba1ef1..c646c3094d 100644
+--- a/src/lichii/main_window.cpp
++++ b/src/lichii/main_window.cpp
+@@ -4092,7 +4092,7 @@ void MainWindow::OnGameListDumpRomFS(u64 program_id, const std::string& game_pat
+         }
+     } else if (loader->GetFileType() == Loader::FileType::NUP) {
+         // A NUP is never installed either: its loader gives the RomFS with the newest update
+-        // already merged over the base.
++        // left on in Add-Ons already merged over the base.
+         title_id = program_id;
+         if (loader->ReadRomFS(romfs) != Loader::ResultStatus::Success || romfs == nullptr) {
+             failed();
+diff --git a/src/lichii/nx_tools.cpp b/src/lichii/nx_tools.cpp
+index 6eb13a6c7a..8186fb197c 100644
+--- a/src/lichii/nx_tools.cpp
++++ b/src/lichii/nx_tools.cpp
+@@ -105,8 +105,7 @@ bool NpdmIsSwitch2(const FileSys::VirtualFile& npdm) {
+            metadata.IsSwitch2();
+ }
+ 
+-// The platform of a NUP, as the emulator decides it at boot: the NPDM of the newest update
+-// with an ExeFS, else of the base.
++// The platform of a NUP: the NPDM of its newest update with an ExeFS, else of the base.
+ bool NupIsSwitch2(const FileSys::VirtualFile& file) {
+     if (!FileSys::NupContainer::IsNupFile(file)) {
+         return false;
 diff --git a/src/shader_recompiler/backend/spirv/emit_spirv.cpp b/src/shader_recompiler/backend/spirv/emit_spirv.cpp
 index ffa0480260..341001e574 100644
 --- a/src/shader_recompiler/backend/spirv/emit_spirv.cpp
@@ -4088,6 +4563,165 @@ index 03297d2bbc..46b25880a9 100644
 +}
 +
 +#endif
+diff --git a/src/tests/core/nup_writer.cpp b/src/tests/core/nup_writer.cpp
+index 3fe52c2374..a4ae728a16 100644
+--- a/src/tests/core/nup_writer.cpp
++++ b/src/tests/core/nup_writer.cpp
+@@ -633,6 +633,124 @@ Loader::ResultStatus StatusAfterPatch(std::string nup, Patch&& patch) {
+ 
+ } // namespace
+ 
++TEST_CASE("NUP boots the newest update Add-Ons leave on, else the base", "[nup][boot-inputs]") {
++    TempDir tmp;
++    const auto root = tmp.path / "dump";
++    Put(root / "base/exefs/main", "base main");
++    Put(root / "base/exefs/main.npdm", EditionNpdm(TitleId, true));
++    Put(root / "base/romfs/title.bin", "base title");
++    for (const std::string version : {"65536", "131072"}) {
++        Put(root / "updates" / version / "exefs/main", version + " main");
++        Put(root / "updates" / version / "exefs/main.npdm", EditionNpdm(TitleId, true));
++        Put(root / "updates" / version / "romfs/title.bin", version + " title");
++    }
++    const auto archive = tmp.path / "game.nup";
++    REQUIRE(FileSys::Nup::PackDump(root, archive) == FileSys::Nup::PackResult::Success);
++
++    const auto previous_disabled = Settings::values.disabled_addons;
++    SCOPE_EXIT { Settings::values.disabled_addons = previous_disabled; };
++    Settings::values.disabled_addons.erase(TitleId);
++    std::string booted = "131072";
++    SECTION("no add-on setting") {}
++    SECTION("only other add-ons are off") {
++        Settings::values.disabled_addons[TitleId] = {"DLC", "Update (NAND)"};
++    }
++    SECTION("the newest update is off") {
++        Settings::values.disabled_addons[TitleId] = {"Update@131072"};
++        booted = "65536";
++    }
++    SECTION("both updates are off") {
++        Settings::values.disabled_addons[TitleId] = {"Update@131072", "Update@65536"};
++        booted = "base";
++    }
++    SECTION("all updates are off") {
++        Settings::values.disabled_addons[TitleId] = {"Update"};
++        booted = "base";
++    }
++
++    const auto vfs = std::make_shared<FileSys::RealVfsFilesystem>();
++    const auto file = vfs->OpenFile(archive.string(), FileSys::OpenMode::Read);
++    NupContainer nup{file};
++    REQUIRE(nup.GetStatus() == Loader::ResultStatus::Success);
++    CHECK(nup.UpdateSettingsTitleId() == TitleId);
++    const auto selected = nup.SelectProgram();
++    REQUIRE(selected);
++    CHECK(PackedTree(selected->exefs).at("main") == booted + " main");
++
++    Loader::AppLoader_NUP loader{file};
++    FileSys::VirtualFile image;
++    REQUIRE(loader.ReadRomFS(image) == Loader::ResultStatus::Success);
++    const auto extracted = FileSys::ExtractRomFS(image);
++    REQUIRE(extracted);
++    CHECK(PackedTree(extracted).at("title.bin") == booted + " title");
++    std::string display_version;
++    (void)loader.ReadDisplayVersion(display_version);
++    if (booted == "base") {
++        CHECK(display_version != "2.0.0");
++        CHECK(display_version != "1.0.0");
++        CHECK_FALSE(loader.ReadContainerUpdateVersion());
++    } else {
++        CHECK(display_version == (booted == "131072" ? "2.0.0" : "1.0.0"));
++        CHECK(loader.ReadContainerUpdateVersion() == display_version);
++    }
++    u64 program_id{};
++    REQUIRE(loader.ReadProgramId(program_id) == Loader::ResultStatus::Success);
++    CHECK(program_id == TitleId);
++    const auto updates = loader.ReadContainerUpdates();
++    REQUIRE(updates.size() == 2);
++    CHECK(updates[0].version == 131072);
++    CHECK(updates[1].version == 65536);
++    CHECK(loader.ReadContainerUpdateSettingsId() == TitleId);
++}
++
++TEST_CASE("NUP add-on settings of the base do not switch off another program's update",
++          "[nup][boot-inputs]") {
++    constexpr u64 LegacyId = 0x0100ABCD00010000ULL;
++    TempDir tmp;
++    const auto root = tmp.path / "dump";
++    Put(root / "base/exefs/main", "base main");
++    Put(root / "base/exefs/main.npdm", EditionNpdm(LegacyId, false));
++    Put(root / "base/romfs/title.bin", "base title");
++    Put(root / "updates/65536/exefs/main", "update main");
++    Put(root / "updates/65536/exefs/main.npdm", EditionNpdm(TitleId + 1, true));
++    Put(root / "updates/65536/romfs/title.bin", "update title");
++    const auto archive = tmp.path / "game.nup";
++    REQUIRE(FileSys::Nup::PackDump(root, archive) == FileSys::Nup::PackResult::Success);
++
++    const auto previous_disabled = Settings::values.disabled_addons;
++    SCOPE_EXIT { Settings::values.disabled_addons = previous_disabled; };
++    Settings::values.disabled_addons[LegacyId] = {"Update"};
++
++    FileSys::RealVfsFilesystem real;
++    NupContainer nup{real.OpenFile(archive.string(), FileSys::OpenMode::Read)};
++    REQUIRE(nup.GetStatus() == Loader::ResultStatus::Success);
++    CHECK_FALSE(nup.UpdateSettingsTitleId());
++    CHECK(nup.FindEnabledUpdatePackage() == nup.FindBestUpdatePackage());
++}
++
++TEST_CASE("NUP add-on settings do not switch off a standalone update", "[nup][boot-inputs]") {
++    TempDir tmp;
++    const auto root = tmp.path / "dump";
++    Put(root / "updates/65536/exefs/main", "update main");
++    Put(root / "updates/65536/exefs/main.npdm", EditionNpdm(TitleId, true));
++    Put(root / "updates/65536/romfs/title.bin", "update title");
++    const auto archive = tmp.path / "game.nup";
++    REQUIRE(FileSys::Nup::PackDump(root, archive) == FileSys::Nup::PackResult::Success);
++
++    const auto previous_disabled = Settings::values.disabled_addons;
++    SCOPE_EXIT { Settings::values.disabled_addons = previous_disabled; };
++    Settings::values.disabled_addons[TitleId] = {"Update"};
++
++    FileSys::RealVfsFilesystem real;
++    NupContainer nup{real.OpenFile(archive.string(), FileSys::OpenMode::Read)};
++    REQUIRE(nup.GetStatus() == Loader::ResultStatus::Success);
++    CHECK_FALSE(nup.UpdateSettingsTitleId());
++    CHECK(nup.FindEnabledUpdatePackage() == nup.FindBestUpdatePackage());
++    const auto selected = nup.SelectProgram();
++    REQUIRE(selected);
++    CHECK(PackedTree(selected->exefs).at("main") == "update main");
++}
++
+ TEST_CASE("NUP packs base, updates and add-ons and reads back through NupContainer", "[nup]") {
+     TempDir t;
+     const auto root = t.path / "Game";
+@@ -1734,6 +1852,8 @@ TEST_CASE("NUP boot and platform probe use the same program's ExeFS", "[nup][boo
+     bool have_marked_pack = false;
+     bool have_case_collision = false;
+     char expected_build = 'B';
++    const auto previous_disabled = Settings::values.disabled_addons;
++    SCOPE_EXIT { Settings::values.disabled_addons = previous_disabled; };
+ 
+     SECTION("legacy update program 0 does not replace native program 1") {}
+     SECTION("native update for program 1 supersedes its base") {
+@@ -1790,6 +1910,12 @@ TEST_CASE("NUP boot and platform probe use the same program's ExeFS", "[nup][boo
+         embedded_id = edition_program;
+         expected_build = 'E';
+     }
++    SECTION("an add-on setting of the legacy base does not switch off the Edition's update") {
++        base_switch2 = false;
++        embedded_id = edition_program;
++        expected_build = 'E';
++        Settings::values.disabled_addons[legacy_program] = {"Update"};
++    }
+     SECTION("a legacy base ignores an unrelated native sibling") {
+         base_switch2 = false;
+         embedded_id = edition_program + 0x2000;
+@@ -2483,6 +2609,7 @@ TEST_CASE("Multi-program Switch 2 Edition NUP mounts distinct RomFS per program
+     });
+ 
+     CHECK(Core::FindSwitch2Program(patched, 0, 0) == EditionId);
++    CHECK_FALSE(NupContainer{patched}.UpdateSettingsTitleId());
+ 
+     Loader::AppLoader_NUP loader{patched};
+     u64 program_id{};
 diff --git a/src/tests/video_core/mesh_fallback.cpp b/src/tests/video_core/mesh_fallback.cpp
 index 2d9582e7f2..b7b4c6969f 100644
 --- a/src/tests/video_core/mesh_fallback.cpp
@@ -4860,6 +5494,19 @@ index 466f99a10c..299110ffe2 100644
              }
              master_semaphore->EndWaitSample(sample, tick, MasterSemaphore::WaitSource::Swapchain,
                                              !can_wait);
+diff --git a/src/video_core/shader_warm/shader_warm_builder.cpp b/src/video_core/shader_warm/shader_warm_builder.cpp
+index b8aed04990..508e66187a 100644
+--- a/src/video_core/shader_warm/shader_warm_builder.cpp
++++ b/src/video_core/shader_warm/shader_warm_builder.cpp
+@@ -127,7 +127,7 @@ std::optional<std::string> OpenGame(Core::System& system, const fs::path& game_p
+         if (const auto base = game.nup->FindBasePackage()) {
+             packages.push_back(*base);
+         }
+-        if (const auto update = game.nup->FindBestUpdatePackage()) {
++        if (const auto update = game.nup->FindEnabledUpdatePackage()) {
+             packages.push_back(*update);
+         }
+         std::sort(packages.begin(), packages.end());
 diff --git a/src/video_core/vulkan_common/vulkan_device.cpp b/src/video_core/vulkan_common/vulkan_device.cpp
 index 38cc3f84fc..29215910d0 100644
 --- a/src/video_core/vulkan_common/vulkan_device.cpp

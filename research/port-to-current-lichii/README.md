@@ -3,7 +3,7 @@
 **Question:** what does the series become on current upstream sources, and is the result at least as good as the
 build pinned before it?
 
-**Answer (2026-12-15):** the Lichii series is 8 patches on `nx2` `4a95ffd493`, the MoltenVK series 15 patches on an
+**Answer (2026-12-15):** the Lichii series is 9 patches on `nx2` `4a95ffd493`, the MoltenVK series 15 patches on an
 unchanged base, and the build measures no worse than the one pinned before it (Lichii `d2ca32974d` with 7 patches,
 MoltenVK with 12): with the shared JIT cache, walking 17.82 ms p50 against 18.34 ms, with clean pictures. That is not
 a proven gain: `tools/harness/harness.py accept` accepted none of the comparisons. The owner waived the "clear gain"
@@ -14,13 +14,13 @@ pinned build"). The patches are [`patches/lichii/`](../../patches/lichii/) and
 | | |
 | --- | --- |
 | Lichii base | `zortos293/Lichii` `nx2` `4a95ffd493` (2026-12-14) |
-| Lichii series | 8 patches, commit `e7ff5a9340`, tree `2d5a05ce17` |
+| Lichii series | 9 patches, commit `f009929c14`, tree `7bc7b24810` |
 | MoltenVK base | `main` `5189f8de86`, unchanged (upstream has not moved since 2026-10-13) |
 | MoltenVK series | the 12 patches as before plus `0013`–`0015`, commit `aae6221404`, tree `100c198e6f` |
 | SPIRV-Cross | `41c2648c` (2026-12-04), set by MoltenVK patch `0014` |
 | Pipeline cache id | `41c2648c`; inputs hash `ad1f4f6b05217b6a` |
 | Toolchain | built 2026-12-15 with clang 2100.4.1.1, macOS 27.2.1, cmake 4.5.1, Homebrew qt 6.12.1, ffmpeg 9.1, openssl@3 3.5.10, sdl3 3.4.22 (the full list in `versions.lock`) |
-| Installed binaries | built from trees identical to the pinned ones, but on working branches with other commit ids: Lichii's window title and log say `78c2f65ff2-final`, where a build from `patches/` says `e7ff5a9340-gold` |
+| Installed binaries | built from trees identical to the pinned ones, but on working branches with other commit ids: Lichii's window title and log say `ecc580dcd9-final`, where a build from `patches/` says `f009929c14-gold` |
 | The build before | kept at `build/keep/gold-d2ca32974d-lichii.app` (local, not tracked; `/Applications/lichii.app.before-20261215-055603` is the same app) |
 
 ## The Lichii series
@@ -35,6 +35,7 @@ pinned build"). The patches are [`patches/lichii/`](../../patches/lichii/) and
 | `0006-dynarmic-arm64-one-A64-code-cache-shared-by-a-proces` | One A64 code cache shared by a process's cores on arm64 ([shared-jit-cache](../shared-jit-cache/README.md)) | Re-ported: uses upstream's code-page cache, its invalidation generation counters and its `fastmem_faults` field (upstream took the x64 shared cache in commit `8ff6f22848`, a port of PR #3166), extends upstream's x86-64-only hooks to arm64, and is adapted to upstream's compacted arm64 block metadata (#2904). Now also carries the shared-cache tests (`src/dynarmic/tests/A64/block_table.cpp`, `jit_cache_replay.cpp`, the arm64 cases in `src/tests/core/jit_shared_cache.cpp`). Still switched on only by `EDEN_NX2_SHARED_JIT_CACHE=512`. KI-15 (no `ISB` on the other cores after a full clear) is unchanged |
 | `0007-vulkan-P60_RENDER_THREAD_MVK-1-lets-the-render-threa` | `P60_RENDER_THREAD_MVK=1` lets upstream's GPU render thread (setting `render_thread`, default on) run on MoltenVK, which upstream excludes in `Scheduler::DeviceSupportsRenderFollower`. Off by default | new |
 | `0008-cpmfile-ten-fetched-libraries-at-their-newest-versio` | httplib v0.70.0, VulkanMemoryAllocator v3.5.0, sirit v1.0.7, SimpleIni v4.28, Opus `8d6e81ca73`, cubeb `a68c257442`, QuaZip `2e2d636c84`, enet `5a9c537fd4`, frozen `6791f856c7`, cpp-jwt `365dcc9b84` | new; two libraries stay at Lichii's pins (below) |
+| `0009-nup-let-Add-Ons-switch-off-a-NUP-s-bundled-updates` | Lichii PR #2672 (ours, open upstream; head `dba11d7e29`): the Add-Ons tab lists a `.nup`'s bundled updates, and the loader boots the newest one left on, else the base. With `Update` among the title's switched-off add-ons the dump boots as game 1.0.0 (main build id `33FA6C2C…`); left on, it is 1.1.1 as before (run ab-20261215-065037, local). The harness reaches the title on 1.0.0 and cannot load a save there: its drivers read 1.1.1's memory layout | new |
 
 Tests on the new base: `dynarmic_tests` 151 cases, 0 failed; `jit_shared_cache_tests` 7 cases, 0 failed.
 
@@ -48,7 +49,7 @@ Tests on the new base: `dynarmic_tests` 151 cases, 0 failed; `jit_shared_cache_t
 | commit `8ff6f22848` (a port of PR #3166) and #2904 | The shared x64 JIT cache, code-page cache and generation counters; compacted arm64 block metadata | Patch `0006` builds on them instead of its own versions |
 | Lichii PR #2254 | Its own Hypervisor CPU backend (`cpu_backend=2`) | PR #1970's backend, which is not taken. Upstream's hangs every boot and is not used ([KNOWN-ISSUES.md](../../KNOWN-ISSUES.md), KI-11; [wip/hypervisor](../../wip/hypervisor/README.md)) |
 | Lichii PR #2263 | Inside an app, Lichii reads its switches file only from `Contents/Resources/nx2_switches.txt` | `build.sh` writes it there. The file takes `EDEN_NX2_*` and a few named switches only (`src/lichii/nx2_switches.h`), so `P60_*` switches go in the environment |
-| Lichii PRs #2536 and #3294 | #2536 fixes the fence thread / GPU back thread deadlock (KI-31); #3294 a second deadlock under the buffer cache lock | KI-31's planned patch. Not re-tested on this build (below) |
+| Lichii PRs #2536 and #3294 | #2536 fixes the fence thread / GPU back thread deadlock (KI-31); #3294 a second deadlock under the buffer cache lock | KI-31's planned patch. Three held boots with about 25 spawns were clean on this build (below) |
 
 New upstream settings that matter here: `render_thread` (default on; refused on MoltenVK unless
 `P60_RENDER_THREAD_MVK=1`), `skip_unbuilt_mesh_draws` (default off), `use_graphics_pipeline_library` (default off).
@@ -151,9 +152,8 @@ both.
 
 ## Not verified
 
-- **KI-31**, the deadlock that #2536 fixes: expected fixed by the base, not re-tested, because no boots with
-  sloperinaGZ spawning actors were run. The test to run is in
-  [wip/fence-read-deadlock](../../wip/fence-read-deadlock/README.md).
+- **KI-31**, the deadlock that #2536 fixes: expected fixed by the base. Evidence so far: about 25 actor spawns by sloperinaGZ in three held boots on 2026-12-15 (holds ab-20261215-061247, -065745 and -070341, local run data: Hyrule Field, Lost Woods, Kokiri Forest), none hung and no "Waited N s for the GPU thread" line in the logs. The build pinned before hung in 10 of 35 boots with spawns; the 15-boot test
+  in [wip/fence-read-deadlock](../../wip/fence-read-deadlock/README.md) has not been run.
 - Frame times of the installed build on the real folders on a quiet Mac: the runs after the install were taken
   under load (Hyrule Field walk 18.2–19.4 ms, standing 16.6–16.7 ms; `TRACKER.md`, "Open").
 - Cold-boot time of the new build against the build before, beyond the single boots above.

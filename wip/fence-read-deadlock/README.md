@@ -4,8 +4,10 @@ The build pinned until 2026-12-15 (`gold-a1ee50a6ef`, Lichii `nx2` `d2ca32974d` 
 good: no more frames, the window stays up, the log repeats `WaitSubmitted: Waited N s for the GPU thread to submit
 tick T` every 2 s with the same tick. Two threads wait for each other. The code is upstream Lichii's; upstream fixed
 it on 2026-11-29 (PR #2536). The pinned build since 2026-12-15 is on `nx2` `4a95ffd493`, which contains that fix and
-#3294 (a second deadlock fix under the buffer cache lock), so the hang is expected to be gone. That is not verified:
-no boots that spawn actors have been run on it (next step).
+#3294 (a second deadlock fix under the buffer cache lock), so the hang is expected to be gone. Evidence so far:
+about 25 actor spawns by sloperinaGZ in three held boots on 2026-12-15 (holds ab-20261215-061247, -065745 and
+-070341, local run data: Hyrule Field, Lost Woods, Kokiri Forest), none hung and no `Waited N s for the GPU thread`
+line in the logs. The 15-boot test below has not been run.
 
 ## The cycle
 

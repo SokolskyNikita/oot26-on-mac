@@ -3,8 +3,8 @@
 # Lichii: upstream base, then the series in patches/lichii/ on top of it
 LICHII_URL=https://github.com/zortos293/Lichii.git
 LICHII_BASE=4a95ffd49367ac2901477d5122e8878ed33bb093
-LICHII_TREE=2d5a05ce177cbb3c4efb463581b5b5760297b870
-LICHII_COMMIT=e7ff5a9340838371657e1f717f8df477433ac751
+LICHII_TREE=7bc7b2481034c28bcac5e7fe0c91f1deeab8d38a
+LICHII_COMMIT=f009929c14a4f5ec8f76fff3131673de00a96862
 # Informational: the public fork's branches hold earlier series (oot26-on-mac-d2ca32974d: 7 commits on nx2
 # d2ca32974d; oot26-on-mac: 8 commits on nx2 8c0558a3d3). The current series is only in patches/.
 LICHII_FORK=https://github.com/SokolskyNikita/Lichii.git
@@ -44,10 +44,10 @@ TOOL_BREW="qt=6.12.1 ffmpeg=9.1 boost=1.92.0_1 openssl@3=3.5.10 fmt=12.2.1 lz4=1
 
 # The installed build these pins were taken from. A rebuild gives the same source, not the same bytes.
 # The installed binaries were built on 2026-12-15 from trees identical to LICHII_TREE and MOLTENVK_TREE, on working
-# branches with other commit ids: Lichii's window title and log say `78c2f65ff2-final` where a build from
-# patches/ says `e7ff5a9340-gold`.
+# branches with other commit ids: Lichii's window title and log say `ecc580dcd9-final` where a build from
+# patches/ says `f009929c14-gold`.
 # `shasum` (sha1) of the installed, ad-hoc signed files: GOLD_LICHII_SHA1 of
 # /Applications/lichii.app/Contents/MacOS/lichii, GOLD_MOLTENVK_SHA1 of
 # /Applications/lichii.app/Contents/Frameworks/libMoltenVK.dylib.
-GOLD_LICHII_SHA1=4ca2f9e5de746ee06668753d8ef89c6a6cc96688
+GOLD_LICHII_SHA1=1c13bcce02638cd0eb2c35f65a019e5ce3006477
 GOLD_MOLTENVK_SHA1=2e46570b8b7294696166ea497ace8cd10c2dcc2b

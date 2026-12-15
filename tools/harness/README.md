@@ -203,12 +203,14 @@ save over the slot that was loaded) only works on these saves, and a library run
 
 ## The game version
 
-Every run is game 1.1.1 (main build id `E0F3CCFA…`). A `.nup` dump that holds the base game and the update cannot be
-booted as 1.0.0: Lichii's loader for that format always applies the newest update package in the file, and
-switching `Update` off under `[DisabledAddOns]` changes nothing (tried on 2026-11-19 in a private data root; the
-log still named build `E0F3CCFA…`). Testing 1.0.0 would need a base-only dump, or a loader switch that skips the
-update package (`FindBestUpdatePackage` in `src/core/loader/nup.cpp`); neither exists here, and the harness has no
-option for it.
+Every harness run is game 1.1.1 (main build id `E0F3CCFA…`), which is what a `.nup` dump holding the base game and
+the update boots as. The pinned build can also boot such a dump as 1.0.0 (main build id `33FA6C2C…`): with `Update`
+among the title's switched-off add-ons (`[DisabledAddOns]` in `qt-config.ini`: one more `1\disabled\N\d=Update`
+entry and `1\disabled\size` raised by one), the loader boots the base and the log says "NUP update … is switched
+off in Add-Ons; booting the base". The harness has no option for it and rewrites the config from its master before
+every run, so the entry goes into a private data root's `qt-config.ini` and `qt-config.ini.harness-master`. On
+1.0.0 the harness reaches the title screen (profile `boot`) and cannot load a save: its drivers read 1.1.1's memory
+layout, and a `load` run ends as "stuck: not in game" (run ab-20261215-065037, local run data, not tracked).
 
 ## Running
 
