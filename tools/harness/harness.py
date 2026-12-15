@@ -29,6 +29,7 @@
     ./harness.py do LINE ...                             # a remote-control script to the held game
     ./harness.py menu ... | shot ...                     # menu.py and shot.py against the held game
   all four take --root gold|play|DIR, --app APP, --plugin DIR (a sloperinaGZ build: subsdk9, *.ips, remote.py).
+  and --game 1.1.1|1.0.0: which version of the game the dump boots as (a spec's "game"; games.py).
 
 `run`, `warm`, `play`, `hold`, `check` and `each` take the emulator lock themselves (lock.py) and wait for it; under a lock this process already
 holds (`lock run -- ...`), they use that one. Run with uv (the shebang does): the picture checks need pillow and numpy.
@@ -97,6 +98,8 @@ def parser():
         q.add_argument("--app", help="another Lichii build (.app); it needs its own data root")
         q.add_argument("--plugin", type=Path, metavar="DIR", help="install this sloperinaGZ build first (not on gold)")
         q.add_argument("--pad", default=pad, metavar="NAME|FILE", help="bind player 1 to a controller (pads/NAME.json)")
+        q.add_argument("--game", choices=runplan.GAME_VERSIONS, help="boot the dump as this version of the game "
+                       "(default: what the data root's config says, 1.1.1 unless its Update add-on is off)")
         q.add_argument("--max-s", type=int, default=max_s, help=f"longest hold in seconds (default {max_s})")
         q.add_argument("--load-max-s", type=int, metavar="S", help="longest the menus and the load may take before "
                        "the run is called stuck (default 150; a slow setting such as single core needs more)")
@@ -202,6 +205,8 @@ def held_spec(a, app, home):
         s["app"] = str(app)
     if a.save:
         s["save"] = a.save
+    if a.game:
+        s["game"] = a.game
     if a.load_max_s:
         s["load_max_s"] = a.load_max_s
     if a.plugin:

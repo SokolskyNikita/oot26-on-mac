@@ -18,11 +18,12 @@ import session  # noqa: E402
 import metalcache  # noqa: E402
 import runplan  # noqa: E402
 import debug_server as dbg  # noqa: E402
+import games  # noqa: E402
 import drive_debug_server  # noqa: E402
 import drive_sloperina  # noqa: E402
 import roots  # noqa: E402
 import measure  # noqa: E402
-from debug_server import call, kab  # noqa: E402
+from debug_server import call  # noqa: E402
 from frameclock import HOOK, build_hook, count, hook, tmark  # noqa: E402
 import ports  # noqa: E402
 from link_actor import find_link, pos  # noqa: E402
@@ -74,8 +75,11 @@ def failure_dump(rd, res):
 # slots are set tells the screens apart (mapped live 2026-11-17; ui_signature() prints them):
 #   title: 31 34 40 47 53 54 59 61   Load list: + 35 36   a save's Load dialog: + 38
 #   loading: 55 (35/36/38 gone)      in game: the HUD screens (slot 0 among them) and no 55
+# Those are game 1.1.1's. 1.0.0 has one screen fewer from slot 39 up (title: 31 34 39 46 52 53 58; loading: 54;
+# mapped live 2026-12-15); the Load list, the dialog and the HUD have the same slots. The slot of the loading
+# screen and the UI manager's own address are games.py's, per build.
 # The Load list's cursor (0 = top entry) is an int at +0x1520 of screen 36.
-UI_SLOT, LIST, DIALOG, LOADING, HUD, CURSOR_OFF = 0x84c9e098, 36, 38, 55, 0, 0x1520
+LIST, DIALOG, HUD, CURSOR_OFF = 36, 38, 0, 0x1520
 GUEST_CRASH_LINES = ("Unhandled guest exception", "Cannot execute instruction at unmapped address")
 
 
@@ -85,7 +89,7 @@ def _u64s(a, n=1):
 
 def ui_screens():
     """{slot: object} of the open UI screens."""
-    ui = _u64s(_u64s(kab(UI_SLOT))[0])[0]; cnt, arr = _u64s(ui + 8, 2)
+    ui = _u64s(_u64s(dbg.MAIN + games.build["ui_mgr"])[0])[0]; cnt, arr = _u64s(ui + 8, 2)
     return {i: e for i, e in enumerate(_u64s(arr, cnt)) if e}
 
 
@@ -93,8 +97,9 @@ def ui_signature():
     """The UI state in one dict: the set slots of the UI manager's screen list (slot: vtable as an offset in
     main) and the scene's vtable. How the menu states above were told apart; `harness.py status` prints it."""
     scr = {i: _u64s(e)[0] - dbg.MAIN for i, e in ui_screens().items()}
-    sm = _u64s(kab(0x84eb7648))[0]; cur = _u64s(sm + 0x1f0)[0]
-    return {"screens": {i: hex(v) for i, v in sorted(scr.items())}, "scene": hex(_u64s(cur)[0] - dbg.MAIN) if cur else None}
+    sm = _u64s(dbg.MAIN + games.build["scene_mgr"])[0]; cur = _u64s(sm + 0x1f0)[0]
+    return {"game": games.version, "screens": {i: hex(v) for i, v in sorted(scr.items())},
+            "scene": hex(_u64s(cur)[0] - dbg.MAIN) if cur else None}
 
 
 def list_cursor(scr):
@@ -115,7 +120,7 @@ def navigate_menus(drive, rd, res, save_index, spawn, limit_s=LOAD_MAX_S):
             scr = ui_screens()
         except Exception as e:
             note(f"ui unreadable: {e}"); time.sleep(0.5); continue
-        if HUD in scr and LOADING not in scr:
+        if HUD in scr and games.build["loading"] not in scr:
             note("in game"); tmark(res, "in_game")
             actor = find_link()
             if not actor:
@@ -125,7 +130,7 @@ def navigate_menus(drive, rd, res, save_index, spawn, limit_s=LOAD_MAX_S):
                 raise RuntimeError(f"wrong save loaded: Link at {p}, expected {spawn} (expect_spawn; null skips the check)")
             res["menu_trace"] = trace; res["menu_s"] = round(time.time() - t0, 1)
             return actor
-        if LOADING in scr:
+        if games.build["loading"] in scr:
             note("loading"); tmark(res, "loading")
         elif DIALOG in scr:
             note("dialog"); press("A"); confirmed = True
@@ -250,6 +255,17 @@ def boot(r):
     if not m:
         raise RuntimeError("main's load address is not in the log")
     dbg.MAIN = int(m.group(1), 16); res["main_base"] = m.group(1)   # ASLR: differs every boot
+    # Which version booted decides where the UI and Link are read (games.py). A spec that names one is held to it.
+    booted = games.of_log(roots.LOG.read_text(errors="replace"))
+    want = r.spec.get("game")
+    if not booted:                                  # a Lichii that does not log main's build id: go by the config
+        booted = want or games.of_config(roots.CFG.read_text().splitlines())
+        res["game_from"] = "config (the log names no known build)"
+    if want and want != booted:
+        raise RuntimeError(f"game {booted} booted, the spec asks for {want}"
+                           + (": the dump holds no base game the loader can boot alone, or this Lichii lacks the "
+                              "update switch (Lichii PR #2672)" if want == "1.0.0" else ""))
+    games.use(booted); res["game"] = booted
     if r.prof == "boot":                            # the title screen is up: every cached shader is built
         res["t_load_done"] = time.time()
         raise ProfileDone()
@@ -387,6 +403,7 @@ def hold(r):
         # if Lichii dies while held, the file beside it ending in .died says so at once.
         sd = h.dirs["data"] / "sdmc"
         held = {"main": hex(dbg.MAIN), "actor": hex(actor), "run": str(rd), "lichii_pid": proc.pid,
+                "game": games.version,
                 "attempt": attempt, "label": spec["label"], "home": str(h.root) if h.root else None,
                 "sd": str(sd) if (sd / "sloperinaGZ").is_dir() else None, "plugin": spec.get("plugin")}
         session.write(held)
@@ -511,7 +528,7 @@ def _one_run(spec, out, attempt="1/1"):
     mark = lambda name: (res["marks"].__setitem__(name, count()), title(name), tmark(res, name))
     # The shared files change last, and from here on finish() puts them back: the config, the practice tool's binds.
     try:
-        set_cfg(spec.get("cfg", {}))
+        set_cfg(spec.get("cfg", {}), spec.get("game"))
         tool_binds_set(h, {**({"remote_control": 1} if drive.NAME == "sloperina" else {}), **(spec.get("tool") or {})})
         with open(rd / "stderr.log", "wb") as err:
             proc = subprocess.Popen([str(app / "Contents/MacOS/lichii"), *spec.get("args", []), str(GAME)], env=env,

@@ -15,10 +15,11 @@ key the profile has no step for. Nothing here launches anything; harness.py call
 import difflib
 
 PROFILES = ("measure", "load", "boot")
+GAME_VERSIONS = ("1.1.1", "1.0.0")           # games.py's table; test_games.py checks they agree
 
 # Every key a spec entry may carry.
 EVERY_RUN = {"label", "desc", "profile", "app", "args", "cfg", "env", "home", "server", "repeat", "build_wait",
-             "lock_minutes", "cold_metal_cache", "tool", "driver", "front"}
+             "lock_minutes", "cold_metal_cache", "tool", "driver", "front", "game"}
 AFTER_LOAD = {"save", "load_max_s", "boot_script", "expect_spawn", "save_index", "resave", "settle_s", "jsdbg",
               "server_calls", "capture", "flicker", "hold", "plugin", "hold_max_s", "stall_s", "after_hold", "end_white_max",
               "cube_check", "keep_cube_captures", "on_corrupt"}
@@ -39,6 +40,8 @@ def check(spec):
     p = profile(spec)
     if p not in PROFILES:
         return [f"profile {p!r} is not one of {', '.join(PROFILES)}"]
+    if spec.get("game") not in (None, *GAME_VERSIONS):
+        out.append(f"game {spec['game']!r} is not one of {', '.join(GAME_VERSIONS)}")
     if spec.get("driver") not in (None, "sloperina", "dbg"):
         out.append(f"driver {spec['driver']!r} is not \"sloperina\" or \"dbg\"")
     for k in sorted(spec):
@@ -83,6 +86,9 @@ def plan(spec, config):
         add("set the app's Metal cache aside (cold boot)", "spec")
     if spec.get("cfg"):
         add(f"config over the master: {', '.join(f'{k}={str(v).lower() if isinstance(v, bool) else v}' for k, v in spec['cfg'].items())}", "spec")
+    if spec.get("game"):
+        add(f"boot the dump as game {spec['game']} (the title's bundled updates switched "
+            f"{'off' if spec['game'] == '1.0.0' else 'on'} in the config)", "spec")
     if spec.get("jsdbg") and p != "boot":
         add("attach the lldb logger once the guest waits for it (jsdbg)", "spec")
     add("boot to the title screen", "profile")

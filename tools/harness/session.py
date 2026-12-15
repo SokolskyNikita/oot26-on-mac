@@ -117,6 +117,9 @@ class Session:
         sys.path.insert(0, str(HERE))
         import debug_server as dbg
         dbg.MAIN = self.main                           # ASLR: main moves every boot
+        import games
+        self.game = info.get("game", games.DEFAULT)
+        games.use(self.game)                           # where the UI and Link are read differs by build
         self.dbg = dbg
 
     def still_held(self):

@@ -12,6 +12,7 @@ it found about Lichii's settings: [../../research/emulator-options/README.md](..
 | --- | --- |
 | `harness.py` | The one command: `run` (spec files back to back, each under the emulator lock; "Running"), `plan`, `warm`, `saves`, `home` (the master config and private data roots), `paths`, `apps`, `accept`, `lock`, and the held game's `play`, `hold`, `check`, `each`, `wait`, `status`, `release`, `do`, `menu`, `shot`. `./harness.py --help` lists them. It only reads the command line; the work is in the modules below |
 | `engine.py` | One run per spec entry: waits for this project's builds, boots, loads the save, holds or measures, stops; results in `runs/`. And a batch of runs |
+| `games.py` | The game versions the harness can drive (1.1.1 and 1.0.0): each build's id and the places the harness reads in it, which build a log says booted, and the config's update switch ("The game version") |
 | `measure.py` | What a run does once the save is loaded: settles 3 s, walks with turns at walls, stands, takes and scores the pictures |
 | `drive_sloperina.py`, `drive_debug_server.py` | The two drivers, one interface (`seq(steps)`): sloperinaGZ remote-control scripts, and the debug server's `input_sequence` ("Input") |
 | `roots.py`, `saves.py`, `link_actor.py`, `frameclock.py` | Data roots and the play root; the save library; Link's object, position and route walking; the frame hook's client |
@@ -188,8 +189,8 @@ and `expect_spawn` there to override the library's.
 | `harness.py saves list` | The library's saves, with their maps and spawns |
 | `harness.py saves add NAME SLOT_DIR [--spawn X,Y,Z] [--note TEXT] [--force]` | Copies the two files of `SLOT_DIR` (a `slot_NN/` of the game's save folder, or a downloaded save) into the library as `NAME`; the maps are read from its caption. Take the spawn from the first run's `spawn_pos` in `result.json` |
 
-A save from another game version may not load: `option.sav` differs between 1.0 and 1.1.1, and every run here
-is 1.1.1 (below). Saves shared by players are collected in
+A save from another game version may not load: `option.sav` differs between 1.0 and 1.1.1, and the library's saves
+were made on 1.1.1 ("The game version" below). Saves shared by players are collected in
 [tustin2121/OoTR-saveTree](https://github.com/tustin2121/OoTR-saveTree) (1.1.1).
 
 **A save that is not in the library.** A `save` name that has no library folder is taken as a map name as the
@@ -203,19 +204,27 @@ save over the slot that was loaded) only works on these saves, and a library run
 
 ## The game version
 
-Every harness run is game 1.1.1 (main build id `E0F3CCFA…`), which is what a `.nup` dump holding the base game and
-the update boots as. The pinned build can also boot such a dump as 1.0.0 (main build id `33FA6C2C…`): with `Update`
-among the title's switched-off add-ons (`[DisabledAddOns]` in `qt-config.ini`: one more `1\disabled\N\d=Update`
-entry and `1\disabled\size` raised by one), the loader boots the base and the log says "NUP update … is switched
-off in Add-Ons; booting the base". The harness has no option for it and rewrites the config from its master before
-every run, so the entry goes into a private data root's `qt-config.ini` and `qt-config.ini.harness-master`.
+A `.nup` dump that holds the base game and its update boots as 1.1.1 (main build id `E0F3CCFA…`), and that is what
+a run is unless it says otherwise. `"game": "1.0.0"` in a spec entry, or `--game 1.0.0` on `play`, `hold`, `check`
+and `each`, boots the same dump as the base game (main build id `33FA6C2C…`): for that run the harness adds
+`Update` to the title's switched-off add-ons (`[DisabledAddOns]`) in the config it writes, and the pinned Lichii
+then boots the base (its log says "NUP update … is switched off in Add-Ons; booting the base"). `"game": "1.1.1"`
+takes the entry out again; without the key the data root's own config decides. The master is not changed, so the
+next run is back on the root's setting. Any data root will do, the real folders included.
 
-On 1.0.0 the harness's own drivers cannot get past the title screen: they read 1.1.1's memory layout, so profile
-`boot` reaches the title and a `load` run ends as "stuck: not in game" (run ab-20261215-065037, local run data, not
-tracked). sloperinaGZ's remote control can: `harness.py hold --plugin DIR` on such a root keeps the 1.0.0 game up at
-the title, waiting in its menu loop, and the tool's `remote.py` then loads a library save and gets in game (`input A
-for 4` three times, then `wait until control`; run ab-20261215-071309, local). That hold never sees the game as
-loaded, so it is ended by signalling the hold process and leaves no `result.json`.
+After every boot the harness reads from Lichii's log which build booted and reads the game's state at that
+build's addresses ([`games.py`](games.py)): the UI manager, the scene manager, Link's vtable and the slot of the
+loading screen differ between the two, everything else it reads is the same. `result.json` has the version as
+`game`, a held game's session file too, and `harness.py status` prints it. A run whose spec names one version and
+boots the other fails ("game 1.1.1 booted, the spec asks for 1.0.0"): the dump has no base the loader can boot
+alone, or the Lichii build lacks the update switch (Lichii PR #2672, `patches/lichii/0009`).
+
+Both drivers work on both versions, and so do the three profiles and held games (run ab-20261215-074008, local
+run data, not tracked: on 1.0.0 a save load through the debug server and one through sloperinaGZ's remote
+control, a measured run, then the same data root back on 1.1.1; run ab-20261215-075822: a 1.0.0 game held, read
+with `status`, sent a script with `do`, and released). sloperinaGZ supports both versions when both of
+its IPS files are installed. The library's saves were made on 1.1.1; `kokiri-forest` loads on 1.0.0 with Link at
+the same spawn, the others have not been tried there.
 
 ## Running
 
@@ -270,6 +279,7 @@ Every profile:
 | `cold_metal_cache` | `false` | Boot from an empty Metal cache: the app's own cache is held aside and put back afterwards ("Cold boots") |
 | `tool` | none | Lines for sloperinaGZ's `settings.ini` for this run only, such as `{"remote_control": 1}`; the owner's file comes back afterwards ("The practice tool") |
 | `driver` | debug server for `measure`, else sloperinaGZ when it is there | `"sloperina"` or `"dbg"` ("Input") |
+| `game` | the data root's setting (1.1.1 unless its `Update` add-on is off) | `"1.1.1"` or `"1.0.0"`: which version of the game the dump boots as, for this run ("The game version") |
 | `front` | off | `true` lets Lichii come to the front and take the keyboard when it starts. Off, it comes up behind the app in front ("The frame hook"). `harness.py play` sets it; the other held-game commands take `--front` |
 
 Profiles `load` and `measure`:

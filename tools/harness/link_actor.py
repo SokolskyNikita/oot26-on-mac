@@ -4,13 +4,15 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from debug_server import call, kab  # noqa: E402
+import debug_server as dbg  # noqa: E402
+import games  # noqa: E402
+from debug_server import call  # noqa: E402
 
 
 def find_link():
     """Link's physics actor, through the player vtable (Kabosune's docs/structures.md,
-    https://github.com/Kabosune/oot-remake-modding)."""
-    pat = struct.pack("<Q", kab(0x84b6c460)).hex(); start = None
+    https://github.com/Kabosune/oot-remake-modding); the vtable's place is the booted build's (games.py)."""
+    pat = struct.pack("<Q", dbg.MAIN + games.build["player_vtable"]).hex(); start = None
     while True:
         p = dict(pattern=pat, regions="all", max_hits=256, budget_ms=10000)
         if start:

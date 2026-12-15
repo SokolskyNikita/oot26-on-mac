@@ -16,7 +16,7 @@ def call(method, timeout=120, **params):
     if "error" in r: raise RuntimeError(f"{method}: {r['error']}")
     return r["result"]
 MAIN = 0x80822000  # set per boot from eden_log "Module main loaded at" (ASLR moves it every boot)
-def kab(addr): return MAIN + (addr - 0x80020000)   # Kabosune absolute -> our guest VA
+def kab(addr): return MAIN + (addr - 0x80020000)   # Kabosune absolute (game 1.1.1 only) -> our guest VA
 def u64(a): return int(call("read_memory", address=hex(a), size=8, **{"as": "u64"})["u64"][0], 16)
 def f32s(a, n): return [float(v) for v in call("read_memory", address=hex(a), size=4*n, **{"as": "f32"})["f32"]]
 if __name__ == "__main__":

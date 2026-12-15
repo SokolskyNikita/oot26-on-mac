@@ -150,7 +150,9 @@ def tool_binds_restore(home):
         saved.unlink()
 
 
-def set_cfg(over):
+def set_cfg(over, game=None):
+    """Write the config a run boots with: the master, the spec's keys over it, and (game given) the title's bundled
+    updates switched off or left on, which is what makes a dump boot as 1.0.0 or 1.1.1 (games.py)."""
     lines = MASTER.read_text().splitlines()
     for key, val in over.items():
         sval = str(val).lower() if isinstance(val, bool) else str(val)
@@ -162,6 +164,9 @@ def set_cfg(over):
                 lines[i] = f"{key}\\default=false"
         if not hit:
             raise SystemExit(f"config key {key} not found")
+    if game:
+        import games
+        lines = games.set_game(lines, game)
     CFG.write_text("\n".join(lines) + "\n")
 CONFIG = json.loads((HERE / "config.json").read_text())
 
