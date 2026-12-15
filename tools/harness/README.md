@@ -208,9 +208,14 @@ the update boots as. The pinned build can also boot such a dump as 1.0.0 (main b
 among the title's switched-off add-ons (`[DisabledAddOns]` in `qt-config.ini`: one more `1\disabled\N\d=Update`
 entry and `1\disabled\size` raised by one), the loader boots the base and the log says "NUP update … is switched
 off in Add-Ons; booting the base". The harness has no option for it and rewrites the config from its master before
-every run, so the entry goes into a private data root's `qt-config.ini` and `qt-config.ini.harness-master`. On
-1.0.0 the harness reaches the title screen (profile `boot`) and cannot load a save: its drivers read 1.1.1's memory
-layout, and a `load` run ends as "stuck: not in game" (run ab-20261215-065037, local run data, not tracked).
+every run, so the entry goes into a private data root's `qt-config.ini` and `qt-config.ini.harness-master`.
+
+On 1.0.0 the harness's own drivers cannot get past the title screen: they read 1.1.1's memory layout, so profile
+`boot` reaches the title and a `load` run ends as "stuck: not in game" (run ab-20261215-065037, local run data, not
+tracked). sloperinaGZ's remote control can: `harness.py hold --plugin DIR` on such a root keeps the 1.0.0 game up at
+the title, waiting in its menu loop, and the tool's `remote.py` then loads a library save and gets in game (`input A
+for 4` three times, then `wait until control`; run ab-20261215-071309, local). That hold never sees the game as
+loaded, so it is ended by signalling the hold process and leaves no `result.json`.
 
 ## Running
 
