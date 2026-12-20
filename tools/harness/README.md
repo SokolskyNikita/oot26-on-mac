@@ -475,7 +475,7 @@ boot, load a save and hold the game, each under the emulator lock, and stop Lich
 | Command | For |
 | --- | --- |
 | `./harness.py play [--save NAME] [--pad NAME\|FILE]` | A person. Player 1 is bound to a controller (`pads/NAME.json` or a JSON file, default `pro2`: a Switch 2 Pro Controller over USB); the hold lasts up to 90 minutes |
-| `./harness.py hold [--save NAME] [--title TEXT]` | Scripts. Run it in the background, then `./harness.py wait` returns once the game is held |
+| `./harness.py hold [--save NAME] [--title TEXT]` | Scripts. Run it in the background, then `./harness.py wait`, also in the background, says once when the game is held |
 | `./harness.py check [--plugin DIR] [CHECK …]` | A sloperinaGZ build: boots, runs `plugin_checks.py`'s checks (all the standard ones, or those named), scores an end picture, stops. Exit 0 on pass |
 | `./harness.py each --boots N -- CMD …` | An experiment repeated on fresh boots: `CMD` runs once per boot with the game held (`OOT26_BOOT` is the boot's number, `OOT26_LABEL` the run's label) and the game is rebooted after it exits; a `CMD` still running 10 s after its game's hold ended (`--max-s`, or Lichii gone) is killed, with its process group, and the harness says so. `--spec SPEC.json` in place of `--boots`: one boot per entry of a spec file, each with its own `cfg`, `env`, `save`, `app` and `home`. An entry with its own `home` is booted as `--root` that folder would be: the pinned app unless the entry names one, and `--plugin` installed in that folder too |
 
@@ -491,15 +491,40 @@ the root's shaders fill their own Metal cache). Every held game on it starts fro
 `account.sav` and `option.sav`, with the sloperinaGZ build of the real folders unless the command names one with
 `--plugin` (a test build does not stay for the next command), and has remote control on for the run.
 
-Clients of the held game, from any folder and without the lock:
+Clients of the held game, from any folder (no `cd`: `tools/harness/harness.py do …` from the repository works) and
+without the lock:
 
 | Command | Does |
 | --- | --- |
 | `./harness.py status` | The session file, the UI state (which of the game's UI screens are open, and the scene) and the lock; exit 1 when no game is held |
-| `./harness.py wait [--timeout S]` | Returns when a game is held |
-| `./harness.py do LINE …` | Sends a sloperinaGZ remote-control script and prints each line's result; exit 1 if a line failed |
-| `./harness.py menu …`, `./harness.py shot …` | `menu.py` (the practice tool's menu with real presses) and `shot.py` (Link at a named spot, photographed; it warps him there and leaves him there) |
+| `./harness.py wait [--timeout S]` | Returns when a game is held, waiting up to 900 s: run it in the background, and it says once, when the game is held |
+| `./harness.py do [--quiet] LINE …` | Sends a sloperinaGZ remote-control script and prints each line's result as it comes (`--quiet`: only the last, and any refused line) |
+| `./harness.py menu …`, `./harness.py shot …` | `menu.py`, the practice tool's menu with real presses: `state`, `goto PATH…` (the cursor on an item, opening the menu if needed), `press BUTTON…`, `close`, `shot OUT.png`, `do LINE…`, several joined by `--`; and `shot.py` (Link at a named spot, photographed; it warps him there and leaves him there) |
 | `./harness.py release` | Ends the hold; the harness then stops Lichii |
+
+**`do`, `menu`, `shot`, `status` and `release` each end within 50 s by themselves**, so they need no `timeout`,
+no `cd` and no `2>&1 | tail`. A quick step (a press, a picture, a `status`) runs in the foreground, where its
+answer comes back at once. `--within S` (or `$OOT26_CLIENT_S`) gives one command another limit, the whole of it: a
+`do` script, a `menu` with all its `--` groups, a `shot` with its warp. A script that needs longer than a minute (a
+long `wait until`, a `talk max 4000`, a `shot` that warps) takes `--within S` and runs in the background, where it
+says once, when it ends. Every failure is one line on stderr, and the exit code says which kind it was:
+
+| Exit | Means |
+| --- | --- |
+| 0 | Done |
+| 1 | The game refused: a line answered `err`, a menu item that isn't there, no held game |
+| 2 | No answer: the script wasn't taken or didn't end, the debug server didn't answer or couldn't be reached |
+| 124 | Out of time: the line says where it stopped (which `menu` group, which were done, where the menu is) |
+
+A script the game never took is removed when its command gives up, so it does not run later. One the game did take
+goes on running there (the plugin has no cancel; "The practice tool" below), and the next script waits until it
+ends. `menu goto` starts from wherever the menu is, and `shot` skips its warp once Link is in the spot's map, so
+after a 124 the same command (or the `menu` groups not done) can simply be run again. To chain `do` lines and menu
+steps with one limit, stopping at the first failure, put them in one `menu`:
+`./harness.py menu do "addrow cheats/magic" -- goto settings "add menu rows" -- shot out.png`.
+
+The limit belongs to the command line only: `session.attach()` in Python, and `each` and `check`, have none.
+`wait` has its own, `--timeout S` (900 s).
 
 In Python, `session.attach()` gives the same game: `.pos()` (Link's position from memory), `.call(method, …)` (the
 debug server, with main's address already set), `.do(line, …)` (a remote-control script), `.release()`. The session
@@ -612,9 +637,9 @@ A held game sets `remote_control=1` for its run whatever the owner's file says (
 scripts are answered from the game's first frames, before a save is loaded: on the play root a script sent during
 boot got its `status` back at game frame 11, with no map and the game not yet held.
 
-The plugin runs one script at a time and has no cancel. When `harness.py do` gives up on the PC side ("the script
-did not end"), the plugin goes on running that script, and every later `do` waits behind it until its last line
-is over; a `wait until …` that never comes true takes its `max` (1,800 frames by default) each. Give such lines a
+The plugin runs one script at a time and has no cancel. When `harness.py do` gives up on the PC side after the
+game took the script ("is still running in the game"), the plugin goes on running it, and every later `do` waits
+behind it until its last line is over; a `wait until …` that never comes true takes its `max` (1,800 frames by default) each. Give such lines a
 short `max`, and keep scripts whose waits may fail short.
 
 For each run the harness switches off the tool's binds that collide with buttons it presses, and puts the tool's

@@ -26,8 +26,12 @@
     ./harness.py each --boots N [--save NAME] -- CMD ... # CMD once per fresh boot, the game held while it runs
     ./harness.py each --spec SPEC.json -- CMD ...        # the same, one boot per spec entry (its cfg, env, save)
     ./harness.py wait | status | release                 # until a game is held | what is held | end the hold
-    ./harness.py do LINE ...                             # a remote-control script to the held game
+    ./harness.py do [--quiet] LINE ...                   # a remote-control script to the held game
     ./harness.py menu ... | shot ...                     # menu.py and shot.py against the held game
+  these clients of the held game run from any folder; do, menu, shot, status and release each end within 50 s by
+  themselves (--within S, or $OOT26_CLIENT_S): exit 0 done, 1 the game refused, 2 no answer, 124 out of time, with
+  one line on stderr saying why and where it stopped. wait waits up to --timeout S (default 900): run it in the
+  background, and it says once, when the game is held.
   all four take --root gold|play|DIR, --app APP, --plugin DIR (a sloperinaGZ build: subsdk9, *.ips, remote.py).
   and --game 1.1.1|1.0.0: which version of the game the dump boots as (a spec's "game"; games.py).
 
@@ -116,11 +120,15 @@ def parser():
     ea.add_argument("--spec", type=Path, metavar="SPEC.json", help="one boot per entry of this spec file, with its "
                     "cfg, env, save, app and home; each is loaded and held as the other boots are")
     ea.add_argument("command", nargs=argparse.REMAINDER, help="-- CMD ...; it finds the game with session.attach()")
-    wt = sub.add_parser("wait", help="wait until a game is held"); wt.add_argument("--timeout", type=int, default=4500)
-    sub.add_parser("status", help="the held game and the lock")
-    sub.add_parser("release", help="end the hold: the harness stops the game")
-    do = sub.add_parser("do", help="a sloperinaGZ remote-control script to the held game")
-    do.add_argument("lines", nargs="+", metavar="LINE")
+    wt = sub.add_parser("wait", help="wait until a game is held: run it in the background")
+    wt.add_argument("--timeout", type=float, default=900, metavar="S", help="default 900")
+    for name, text in (("status", "the held game and the lock"), ("release", "end the hold: the harness stops the game"),
+                       ("do", "a sloperinaGZ remote-control script to the held game")):
+        c = sub.add_parser(name, help=text)
+        c.add_argument("--within", type=float, default=CLIENT_S, metavar="S",
+                       help=f"the longest the command may take (default {CLIENT_S:g} s)")
+    c.add_argument("--quiet", action="store_true", help="print only the last answer (and any refused line)")
+    c.add_argument("lines", nargs="+", metavar="LINE")
     sub.add_parser("menu", help="menu.py against the held game").add_argument("words", nargs=argparse.REMAINDER)
     sub.add_parser("shot", help="shot.py against the held game").add_argument("words", nargs=argparse.REMAINDER)
     sub.add_parser("apps", help="test apps: make NAME | ensure NAME | list | clean NAME (apps.py)")
@@ -332,6 +340,43 @@ def held_cmd(a, argv):
     return 1 if bad or code[0] else 0
 
 
+CLIENT_S = float(os.environ.get("OOT26_CLIENT_S") or 50)   # the time limit of a held-game client command
+
+
+def within(words):
+    """menu's and shot's words without `--within S`, and S (default CLIENT_S)."""
+    words, s = list(words), CLIENT_S
+    while "--within" in words:
+        k = words.index("--within")
+        try:
+            s = float(words[k + 1])
+        except (IndexError, ValueError):
+            raise SystemExit("--within needs a number of seconds") from None
+        del words[k:k + 2]
+    return words, s
+
+
+def client_cmd(a):
+    """A client of the held game, under its time limit, with one stderr line and an exit code on failure: 1 the game
+    refused, 2 no answer (from the game's script or the debug server), 124 out of time."""
+    import debug_server as dbg
+    if a.cmd in ("menu", "shot"):
+        a.words, a.within = within(a.words)
+    if a.cmd != "wait":
+        dbg.set_deadline(a.within)
+    try:
+        return session_cmd(a)
+    except dbg.OutOfTime as e:
+        print(f"harness.py {a.cmd}: {e}", file=sys.stderr)
+        return 124
+    except session.Refused as e:
+        print(f"harness.py {a.cmd}: refused: {e}", file=sys.stderr)
+        return 1
+    except (RuntimeError, OSError, ValueError) as e:  # NoAnswer, the debug server's errors, a reply cut short
+        print(f"harness.py {a.cmd}: {e}", file=sys.stderr)
+        return 2
+
+
 def session_cmd(a):
     """wait, status, release, do, menu, shot: clients of the held game. None of them needs the lock."""
     if a.cmd == "status":
@@ -348,8 +393,12 @@ def session_cmd(a):
         return 0 if info else 1
     if a.cmd == "wait":
         s = session.wait(a.timeout)
-        print(json.dumps(s.info) if s else f"no game was held within {a.timeout} s")
-        return 0 if s else 1
+        if s:
+            print(json.dumps(s.info))
+            return 0
+        print(f"harness.py wait: no game was held within {a.timeout:g} s: is `hold` still booting? Its output says "
+              "how far it is", file=sys.stderr)
+        return 124
     if a.cmd == "menu":
         import menu
         return menu.main(a.words) or 0
@@ -361,9 +410,12 @@ def session_cmd(a):
         s.release()
         print(f"released {s.info.get('label')} (run {s.run}); the harness stops the game")
         return 0
-    texts = s.do(*a.lines, check=False)
-    print("\n".join(texts))
-    return int(any(re.match(r"\d+ err ", x) for x in texts))
+    bad = lambda x: re.match(r"\d+ err ", x)  # noqa: E731
+    texts = s.do(*a.lines, timeout=a.within, check=False,
+                 show=(lambda x: bad(x) and print(x, flush=True)) if a.quiet else (lambda x: print(x, flush=True)))
+    if a.quiet and texts and not bad(texts[-1]):
+        print(texts[-1])
+    return int(any(bad(x) for x in texts))
 
 
 def main(argv=None):
@@ -378,12 +430,12 @@ def main(argv=None):
         import accept
         return accept.main(argv[1:])
     if argv[:1] in (["menu"], ["shot"]):              # their own words and flags, passed through whole
-        return session_cmd(argparse.Namespace(cmd=argv[0], words=argv[1:]))
+        return client_cmd(argparse.Namespace(cmd=argv[0], words=argv[1:]))
     a = parser().parse_args(argv)
     if a.cmd == "lock":
         return lock_cmd(a)
     if a.cmd in ("wait", "status", "release", "do"):
-        return session_cmd(a)
+        return client_cmd(a)
     if a.cmd == "saves":
         if a.what == "list":
             return list_saves()

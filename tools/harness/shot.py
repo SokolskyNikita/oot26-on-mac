@@ -16,6 +16,10 @@ What it does, and why each step:
   3. ZL recentres the camera behind Link, then a tap of the stick towards the camera turns him to face it (both
      spots below were picked because nothing stands between that camera and Link).
   4. The picture through the harness's debug server (debug_server.py), and the status line, printed with it.
+
+Like every held-game client it ends within its time limit (50 s, `--within S`). Without a warp a shot takes about
+15 s; with one, often longer: out of time during the warp, run the same command again, which skips the warp once
+Link is in the spot's map.
 """
 import argparse
 import base64
@@ -28,6 +32,7 @@ HERE = Path(__file__).resolve().parent
 
 
 sys.path.insert(0, str(HERE))
+import debug_server as dbg  # noqa: E402
 import session  # noqa: E402
 
 # Spots: where Link stands in plain view. The warp is the menu path of a spawn in the same map; the point is where
@@ -50,7 +55,7 @@ SPOTS = {
 
 def status(s):
     try:
-        texts = s.do("status", timeout=20, check=False)
+        texts = s.do("status", timeout=10, wait_free=5, check=False)
     except RuntimeError:                               # no answer this time: polled again
         texts = []
     line = texts[-1] if texts else ""
@@ -60,7 +65,7 @@ def status(s):
 
 def age_now(s):
     try:
-        texts = s.do("flag Sequence_IsChildhood", timeout=20, check=False)
+        texts = s.do("flag Sequence_IsChildhood", timeout=10, wait_free=5, check=False)
     except RuntimeError:                               # no answer: the age is unknown
         texts = []
     text = texts[-1] if texts else ""
@@ -88,10 +93,11 @@ def settle(s, map_name, timeout=120.0):
 
 
 def run(s, lines, timeout=60):
-    """A script that must end with every line ok (Session.do); a failure stops the command."""
+    """A script that must end with every line ok (Session.do); a refused line stops the command (no answer, or out
+    of time: harness.py says so)."""
     try:
         return s.do(*lines, timeout=timeout)
-    except RuntimeError as e:
+    except session.Refused as e:
         raise SystemExit(f"shot: {e}")
 
 
@@ -123,18 +129,23 @@ def main(argv=None):
         if not before:
             raise SystemExit(f"shot: can't read warps/override age from {answer!r}")
         before = before.group(1)
+        print(f"warping to {spot['map']} as {want}", flush=True)
         try:
             run(s, [f"set warps/override age = {want}", f"do {spot['warp']}", "wait 120"], timeout=30)
             settle(s, spot["map"])
+        except dbg.OutOfTime as e:
+            raise dbg.OutOfTime(f"{e}, during the warp to {spot['map']}: run the same command again, it skips the "
+                                "warp once Link is there (or give it more time with --within S)") from None
         finally:
-            run(s, [f"set warps/override age = {before}"], timeout=20)
+            with dbg.grace(15):
+                run(s, [f"set warps/override age = {before}"], timeout=20)
     x, y, z, facing = spot["at"]
     lines = [f"place {x} {y} {z} {facing}", "wait 30", "input ZL for 10", "wait 80"]
     if not args.no_face:
         lines += ["input - ls 0 -32767 for 6", "wait 70"]
     run(s, lines, timeout=40)
     run(s, lines, timeout=40)  # after a long place, the first ZL recentres a camera still flying over
-    shot = s.call("screenshot", height=args.height)
+    shot = s.call("screenshot", height=args.height, timeout=20)
     Path(args.out).write_bytes(base64.b64decode(shot["png_base64"]))
     now = status(s)
     print(f"{args.out}: {now.get('map')} age {age_now(s)} at {now.get('x')} {now.get('y')} {now.get('z')}"

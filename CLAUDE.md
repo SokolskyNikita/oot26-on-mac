@@ -49,7 +49,11 @@ build and what was tried: [TRACKER.md](TRACKER.md). What is wrong with it: [KNOW
 8. **Long commands run in the background** with a shell `timeout`; a build or a harness batch is never run in the
    foreground with a raised tool timeout. Emulator runs fail silently (a hung guest or a stuck stage neither exits
    nor logs an error): watch a background run stage by stage (boot line, title, save loaded, in game) instead of
-   waiting for it to exit.
+   waiting for it to exit. The held game's clients `harness.py do`, `menu`, `shot`, `status` and `release` end
+   within 50 s by themselves and say why they stopped (exit 1 refused, 2 no answer, 124 out of time), so they need
+   no `timeout`, `cd` or `2>&1 | tail`: a quick step runs in the foreground, a longer script takes `--within S` and
+   runs in the background, and so does `wait`, which says once when the game is held
+   ([tools/harness/README.md](tools/harness/README.md), "The held game").
 9. **The debug server answers one request at a time:** no memory reads while an `input_sequence` runs, and 1-frame
    `input` calls step every 2 presents.
 10. **Every run says what it tests** in its window title: the spec's `desc` (or `--title`), written as "what build |

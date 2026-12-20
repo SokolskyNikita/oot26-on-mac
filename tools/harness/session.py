@@ -20,7 +20,9 @@ whose Lichii is no longer running (left by a harness that was killed) counts as 
 
 Standard library only.
 """
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -106,6 +108,20 @@ def find_remote(folders=()):
     return None
 
 
+class NoAnswer(RuntimeError):
+    """A script that didn't end in time (Session.do); .texts: the lines it answered."""
+    def __init__(self, message, texts=()):
+        super().__init__(message)
+        self.texts = list(texts)
+
+
+class Refused(RuntimeError):
+    """A script that ended with a line the game refused ("<n> err ..."), with check on; .texts: every answer."""
+    def __init__(self, message, texts=()):
+        super().__init__(message)
+        self.texts = list(texts)
+
+
 class Session:
     def __init__(self, info):
         self.info = info
@@ -131,8 +147,9 @@ class Session:
         """Link's position (x, y, z), from his object in memory."""
         return [round(v, 3) for v in self.dbg.f32s(self.actor + 0x31c, 3)]
 
-    def call(self, method, **params):
-        return self.dbg.call(method, **params)
+    def call(self, method, timeout=120, **params):
+        """A debug-server request (debug_server.call): waits at most `timeout` s, and the command's time limit."""
+        return self.dbg.call(method, timeout=timeout, **params)
 
     def remote(self):
         """sloperinaGZ's host client, remote.py (find_remote)."""
@@ -141,18 +158,48 @@ class Session:
             raise SystemExit("no remote.py: set SLOPERINA_REPO to a sloperina clone, or hold a game with --plugin FOLDER")
         return found
 
-    def do(self, *lines, timeout=40, check=True):
-        """Run a remote-control script; returns the result texts ("<line> ok ..."). check: every line must be ok."""
+    def do(self, *lines, timeout=40, check=True, show=None, wait_free=10):
+        """Run a remote-control script; returns the result texts ("<line> ok ..."). check: every line must be ok
+        (Refused if one isn't). show: called with each result text as it comes. Waits up to `wait_free` s for the
+        game to take the script and `timeout` s for its end, both cut to the command's time limit
+        (debug_server.DEADLINE); NoAnswer, or OutOfTime when the limit cut it short, if it doesn't end."""
         if not self.sd:
             raise SystemExit("this game's data root has no SD card folder with sloperinaGZ: nothing to send a script to")
-        results, ended = self.remote().send(self.sd, list(lines), timeout, show=lambda s: None)
-        if not ended:
-            raise RuntimeError(f"the script did not end: {lines}")
+        what = f"the script `{lines[0][:60]}{' …' if len(lines) > 1 or len(lines[0]) > 60 else ''}`"
+        wait = self.dbg.left(timeout, what)
+        quiet = io.StringIO()                           # remote.py's own stderr line: said once, below, instead
+        with contextlib.redirect_stderr(quiet):
+            results, ended = self.remote().send(self.sd, list(lines), wait, wait_free=min(wait_free, wait),
+                                                show=(lambda s: show(s.partition(" ")[2])) if show else (lambda s: None))
         texts = [text for _, text in results]
+        if not ended:
+            why = self._not_ended(lines, texts)
+            if wait < timeout:
+                raise self.dbg.OutOfTime(f"out of time ({self.dbg.LIMIT_S:g} s): {what} {why}")
+            raise NoAnswer(f"{what} {why} (waited {wait:g} s)", texts)
         bad = [t for t in texts if re.match(r"\d+ err ", t)]
         if check and bad:
-            raise RuntimeError(f"{bad} from {lines}")
+            raise Refused(f"{bad} from {lines}", texts)
         return texts
+
+    def _not_ended(self, lines, texts):
+        """Why a script didn't end, from what is left in remote/: a script of ours the game never took is removed,
+        so it doesn't run later, after the caller has given up on it."""
+        cmd = self.sd / "sloperinaGZ" / "remote" / "cmd.txt"
+        try:
+            body = cmd.read_text()
+        except OSError:
+            body = None
+        if body is not None and body.partition("\n")[2] == "\n".join(lines) + "\n":
+            cmd.unlink(missing_ok=True)
+            return ("wasn't taken (a script before it is still running in the game, or remote control is off); "
+                    "removed, so nothing of it ran")
+        if body is not None:
+            return "wasn't sent: another client's script is still waiting to be taken"
+        if texts:
+            return (f"is still running in the game after {len(texts)} answered line(s); "
+                    "the next script waits until it ends")
+        return "was taken but hasn't answered yet; it is still running in the game, and the next script waits for it"
 
     def release(self):
         """End the hold; the harness then finishes the run and stops Lichii."""
